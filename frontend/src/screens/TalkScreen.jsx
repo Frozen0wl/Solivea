@@ -109,8 +109,10 @@ function SelfView({ onReading, onError }) {
 }
 
 export default function TalkScreen({ config, onEnd }) {
-  // Avatar on the media server (pipeline/assets/faces/<id>). Markus = the Reckmann case.
-  const media = usePatientMedia(PATIENT_AVATAR)
+  // Avatar on the media server (pipeline/assets/faces/<id>): the chosen case's, else Markus (Reckmann).
+  // Known up front from the case list; the session response can correct it.
+  const [avatarId, setAvatarId] = useState(config.avatar || PATIENT_AVATAR)
+  const media = usePatientMedia(avatarId)
   const { say, stop: stopVoice, unlock } = media
   const [session, setSession] = useState(null)
   const [state, setState] = useState('connecting')
@@ -169,6 +171,7 @@ export default function TalkScreen({ config, onEnd }) {
       })
       .then((s) => {
         setSession({ ...s, startedAt: Date.now() })
+        if (s.avatar && s.avatar !== avatarId) setAvatarId(s.avatar)
         setRemaining(s.duration_sec)
         setState('idle')
       })
@@ -377,7 +380,7 @@ export default function TalkScreen({ config, onEnd }) {
             <Stethoscope size={15} strokeWidth={2.2} />
           </span>
           <span className="talk-mode">
-            Exam · <span className="cap">{config.difficulty}</span>
+            <span className="cap">{config.mode || 'exam'}</span> · <span className="cap">{config.difficulty}</span>
           </span>
         </div>
 
@@ -570,14 +573,14 @@ export default function TalkScreen({ config, onEnd }) {
       {confirmEnd && (
         <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setConfirmEnd(false)}>
           <div className="modal small" role="alertdialog" aria-modal="true">
-            <h2>End the exam?</h2>
+            <h2>End the {config.mode === 'practice' ? 'session' : 'exam'}?</h2>
             <p className="modal-sub">You'll see your results next. You can't continue this conversation.</p>
             <div className="modal-actions">
               <button className="ghost-btn" onClick={() => setConfirmEnd(false)}>
                 Keep talking
               </button>
               <button className="danger-btn" onClick={finish}>
-                End exam
+                End {config.mode === 'practice' ? 'session' : 'exam'}
               </button>
             </div>
           </div>

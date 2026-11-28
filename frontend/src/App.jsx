@@ -3,6 +3,8 @@ import Home from './screens/Home.jsx'
 import TalkScreen from './screens/TalkScreen.jsx'
 import SessionEnd from './screens/SessionEnd.jsx'
 import ExamSetup from './components/ExamSetup.jsx'
+import Practice from './screens/Practice.jsx'
+import CaseCreator from './screens/CaseCreator.jsx'
 import { SAMPLE_REPORT } from './lib/sampleReport.js'
 
 const EMBEDDED = new URLSearchParams(location.search).has('embed')
@@ -17,6 +19,12 @@ export default function App() {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [view.name])
+
+  // Dev only: #creator-demo opens the creator's review step with Markus's real case as the draft.
+  useEffect(() => {
+    if (!import.meta.env.DEV || location.hash !== '#creator-demo') return
+    import('../../backend/cases/reckmann.json').then((m) => setView({ name: 'creator', demoDraft: m.default }))
+  }, [])
 
   // Embed mode (?embed=1): the presentation (presentation/intro.html) shows the live app in an iframe.
   // It sends {type: 'solivea:start', difficulty, camera} to open the talk screen and
@@ -78,6 +86,21 @@ export default function App() {
     )
   }
 
+  const startPractice = (c, difficulty) =>
+    setView({
+      name: 'talk',
+      config: { mode: 'practice', difficulty, camera: false, case_id: c.id, avatar: c.avatar || undefined, title: c.title },
+      key: Date.now(),
+    })
+
+  if (view.name === 'practice') {
+    return <Practice onBack={goHome} onStart={startPractice} onCreate={() => setView({ name: 'creator' })} />
+  }
+
+  if (view.name === 'creator') {
+    return <CaseCreator onBack={() => setView({ name: 'practice' })} onPlay={startPractice} demoDraft={view.demoDraft} />
+  }
+
   if (view.name === 'end') {
     return (
       <SessionEnd
@@ -93,7 +116,7 @@ export default function App() {
 
   return (
     <>
-      <Home onExam={() => setExamSetupOpen(true)} onOpenReport={openReport} />
+      <Home onExam={() => setExamSetupOpen(true)} onPractice={() => setView({ name: 'practice' })} onOpenReport={openReport} />
       {examSetupOpen && (
         <ExamSetup
           onClose={() => setExamSetupOpen(false)}

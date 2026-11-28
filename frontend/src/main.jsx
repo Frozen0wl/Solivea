@@ -5,6 +5,7 @@ import './index.css'
 import './talk.css'
 import './report.css'
 import './callroom.css'
+import './creator.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
