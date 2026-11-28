@@ -5,7 +5,6 @@ import {
   DoorOpen,
   Keyboard,
   Mic,
-  MicOff,
   PhoneOff,
   ScanFace,
   SendHorizontal,
@@ -13,14 +12,15 @@ import {
   Stethoscope,
   Timer,
 } from 'lucide-react'
-
-const SpeechRecognition =
-  typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition)
+import { StudentEmotion } from '@pipeline/studentEmotion'
+import { PatientView, usePatientMedia } from '../components/Patient.jsx'
+import { recordUtterance, releaseMic, transcribe } from '../lib/recorder.js'
 
 const STATUS_TEXT = {
   connecting: 'Patient is coming in…',
   idle: 'Your turn',
-  listening: 'Listening to you…',
+  listening: 'Listening…',
+  transcribing: 'Got it…',
   thinking: 'Patient is thinking…',
   speaking: 'Patient is speaking',
 }
@@ -30,30 +30,14 @@ function formatTime(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-function PatientOrb({ state }) {
-  return (
-    <div className={`orb-wrap ${state}`} aria-hidden="true">
-      <span className="orb-ring r1" />
-      <span className="orb-ring r2" />
-      <span className="orb-ring r3" />
-      <div className="orb" />
-    </div>
-  )
-}
-
-function SelfView({ onError }) {
+/** Webcam self-view. Expressions are read on this device (MediaPipe) and only a label is kept. */
+function SelfView({ onReading, onError }) {
   const videoRef = useRef(null)
   useEffect(() => {
-    let stream
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { width: 320, height: 240 }, audio: false })
-      .then((s) => {
-        stream = s
-        if (videoRef.current) videoRef.current.srcObject = s
-      })
-      .catch(() => onError())
-    return () => stream?.getTracks().forEach((t) => t.stop())
-  }, [onError])
+    const se = new StudentEmotion((r) => onReading(r))
+    se.start(videoRef.current).catch(() => onError())
+    return () => se.stop()
+  }, [onReading, onError])
   return (
     <div className="selfview">
       <video ref={videoRef} autoPlay playsInline muted />
@@ -64,47 +48,35 @@ function SelfView({ onError }) {
   )
 }
 
-function speak(text, { onStart, onEnd }) {
-  const synth = window.speechSynthesis
-  if (!synth) {
-    onStart()
-    setTimeout(onEnd, Math.min(6000, 600 + text.length * 45))
-    return
-  }
-  synth.cancel()
-  const u = new SpeechSynthesisUtterance(text)
-  u.lang = 'en-US'
-  u.rate = 1
-  const voices = synth.getVoices().filter((v) => v.lang.startsWith('en'))
-  const male = voices.find((v) => /daniel|alex|fred|male|david|guy|aaron/i.test(v.name))
-  if (male || voices[0]) u.voice = male || voices[0]
-  u.onstart = onStart
-  u.onend = onEnd
-  u.onerror = onEnd
-  synth.speak(u)
-}
-
 export default function TalkScreen({ config, onEnd }) {
+  const media = usePatientMedia('mark')
+  const { say, stop: stopVoice, unlock } = media
   const [session, setSession] = useState(null)
   const [state, setState] = useState('connecting')
   const [transcript, setTranscript] = useState([])
   const [interim, setInterim] = useState('')
+  const [level, setLevel] = useState(0)
   const [captionsOn, setCaptionsOn] = useState(true)
-  const [typing, setTyping] = useState(!SpeechRecognition)
+  const [typing, setTyping] = useState(false)
   const [draft, setDraft] = useState('')
   const [notes, setNotes] = useState('')
   const [tab, setTab] = useState('transcript')
   const [remaining, setRemaining] = useState(null)
-  const [latency, setLatency] = useState(null)
+  const [timing, setTiming] = useState(null)
   const [cameraOn, setCameraOn] = useState(config.camera)
   const [confirmEnd, setConfirmEnd] = useState(false)
   const [error, setError] = useState('')
 
-  const cameraFailed = useCallback(() => setCameraOn(false), [])
-  const recRef = useRef(null)
   const startedRef = useRef(false)
   const endedRef = useRef(false)
+  const recRef = useRef(null)
+  const studentRef = useRef(null)
   const transcriptEndRef = useRef(null)
+
+  const cameraFailed = useCallback(() => setCameraOn(false), [])
+  const onStudent = useCallback((r) => {
+    studentRef.current = { state: r.state, eyeContact: r.eyeContact }
+  }, [])
 
   // Create the session once.
   useEffect(() => {
@@ -127,11 +99,19 @@ export default function TalkScreen({ config, onEnd }) {
       .catch(() => setError('Could not reach the patient. Is the backend running?'))
   }, [config])
 
+  useEffect(
+    () => () => {
+      recRef.current?.cancel()
+      releaseMic()
+    },
+    [],
+  )
+
   const finish = useCallback(async () => {
     if (endedRef.current) return
     endedRef.current = true
-    recRef.current?.abort()
-    window.speechSynthesis?.cancel()
+    recRef.current?.cancel()
+    stopVoice()
     let result = {}
     if (session) {
       try {
@@ -151,7 +131,7 @@ export default function TalkScreen({ config, onEnd }) {
       transcript,
       notes,
     })
-  }, [session, config, transcript, notes, onEnd])
+  }, [session, config, transcript, notes, onEnd, stopVoice])
 
   // Exam countdown.
   useEffect(() => {
@@ -168,11 +148,8 @@ export default function TalkScreen({ config, onEnd }) {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [transcript, interim])
 
-  // Keep the stop button from leaving speech running when leaving the screen.
-  useEffect(() => () => window.speechSynthesis?.cancel(), [])
-
   const send = useCallback(
-    async (text) => {
+    async (text, sttMs = null) => {
       const clean = text.trim()
       if (!clean || !session) return
       setInterim('')
@@ -180,15 +157,18 @@ export default function TalkScreen({ config, onEnd }) {
       setState('thinking')
       const t0 = performance.now()
       try {
-        const { reply } = await fetch(`/api/sessions/${session.id}/turn`, {
+        const { reply, emotion } = await fetch(`/api/sessions/${session.id}/turn`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: clean }),
+          body: JSON.stringify({ text: clean, student: studentRef.current }),
         }).then((r) => r.json())
-        setLatency((performance.now() - t0) / 1000)
+        const replyMs = performance.now() - t0
         setTranscript((t) => [...t, { who: 'patient', text: reply }])
-        speak(reply, {
-          onStart: () => setState('speaking'),
+        say(reply, emotion, {
+          onStart: () => {
+            setState('speaking')
+            setTiming({ stt: sttMs, reply: replyMs, voice: performance.now() - t0 - replyMs })
+          },
           onEnd: () => setState((s) => (s === 'speaking' ? 'idle' : s)),
         })
       } catch {
@@ -196,45 +176,50 @@ export default function TalkScreen({ config, onEnd }) {
         setState('idle')
       }
     },
-    [session],
+    [session, say],
   )
 
-  const toggleMic = () => {
-    if (!SpeechRecognition || !session) return
+  const toggleMic = async () => {
+    if (!session) return
+    unlock()
     if (state === 'listening') {
       recRef.current?.stop()
       return
     }
+    if (state === 'thinking' || state === 'transcribing') return
     // Interrupting the patient is allowed, like in a real conversation.
-    window.speechSynthesis?.cancel()
-    const rec = new SpeechRecognition()
-    rec.lang = 'en-US'
-    rec.interimResults = true
-    rec.continuous = false
-    let finalText = ''
-    rec.onresult = (e) => {
-      let live = ''
-      for (const r of e.results) {
-        if (r.isFinal) finalText = r[0].transcript
-        else live += r[0].transcript
-      }
-      setInterim(finalText || live)
-    }
-    rec.onerror = (e) => {
-      if (e.error === 'not-allowed') setError('Microphone blocked. Allow it, or type instead.')
-    }
-    rec.onend = () => {
-      recRef.current = null
-      if (finalText) send(finalText)
-      else {
-        setInterim('')
-        setState('idle')
-      }
-    }
-    recRef.current = rec
+    if (state === 'speaking') stopVoice()
     setError('')
+    setInterim('')
     setState('listening')
-    rec.start()
+    try {
+      recRef.current = await recordUtterance({
+        onLevel: setLevel,
+        onDone: async (blob) => {
+          recRef.current = null
+          if (!blob) {
+            setState('idle')
+            return
+          }
+          setState('transcribing')
+          try {
+            const { text, ms } = await transcribe(blob)
+            if (!text) {
+              setError("Didn't catch that. Try again.")
+              setState('idle')
+              return
+            }
+            send(text, ms)
+          } catch {
+            setError('Speech recognition failed. Is the backend running?')
+            setState('idle')
+          }
+        },
+      })
+    } catch {
+      setError('Microphone blocked. Allow it, or type instead.')
+      setState('idle')
+    }
   }
 
   // Space bar toggles the microphone when not typing.
@@ -249,8 +234,16 @@ export default function TalkScreen({ config, onEnd }) {
   })
 
   const lastPatient = [...transcript].reverse().find((m) => m.who === 'patient')
+  const lastYou = [...transcript].reverse().find((m) => m.who === 'you')
   const lowTime = remaining !== null && remaining <= 180
-  const busy = state === 'thinking' || state === 'connecting'
+  const busy = state === 'thinking' || state === 'connecting' || state === 'transcribing'
+
+  let caption = null
+  if (state === 'listening') caption = <p className="caption you dim">Speak now…</p>
+  else if (state === 'transcribing') caption = <p className="caption you dim">…</p>
+  else if (state === 'thinking' && lastYou) caption = <p className="caption you">{lastYou.text}</p>
+  else if (lastPatient) caption = <p className="caption patient">{lastPatient.text}</p>
+  else if (state === 'idle') caption = <p className="caption hint">Greet your patient to begin.</p>
 
   return (
     <div className="talk">
@@ -292,17 +285,11 @@ export default function TalkScreen({ config, onEnd }) {
 
       <main className="talk-body">
         <section className="stage">
-          <PatientOrb state={state} />
+          <PatientView media={media} state={state} />
           <p className={`status ${state}`}>{STATUS_TEXT[state]}</p>
 
           <div className={`captions ${captionsOn ? '' : 'hidden'}`} aria-live="polite">
-            {state === 'listening' || interim ? (
-              <p className="caption you">{interim || <span className="dim">Speak now…</span>}</p>
-            ) : lastPatient ? (
-              <p className="caption patient">{lastPatient.text}</p>
-            ) : state === 'idle' ? (
-              <p className="caption hint">Greet your patient to begin.</p>
-            ) : null}
+            {caption}
           </div>
 
           {error && <p className="talk-error">{error}</p>}
@@ -364,25 +351,19 @@ export default function TalkScreen({ config, onEnd }) {
 
           <button
             className={`mic-btn ${state}`}
+            style={{ '--level': level }}
             onClick={toggleMic}
-            disabled={!SpeechRecognition || busy}
+            disabled={busy}
             aria-label={state === 'listening' ? 'Stop and send' : 'Start talking'}
-            title={
-              SpeechRecognition
-                ? 'Tap or press Space to talk'
-                : 'Voice is not supported in this browser. Use Chrome, or type.'
-            }
+            title="Tap or press Space, then just speak. It sends when you pause."
           >
-            {!SpeechRecognition ? (
-              <MicOff size={30} />
-            ) : state === 'listening' ? (
-              <Square size={26} fill="currentColor" />
-            ) : (
-              <Mic size={30} />
-            )}
+            {state === 'listening' ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
           </button>
 
-          <span className={`icon-btn round static ${cameraOn ? 'active' : ''}`} title={cameraOn ? 'Expression reading on' : 'Expression reading off'}>
+          <span
+            className={`icon-btn round static ${cameraOn ? 'active' : ''}`}
+            title={cameraOn ? 'Expression reading on' : 'Expression reading off'}
+          >
             <ScanFace size={20} />
           </span>
         </div>
@@ -392,6 +373,7 @@ export default function TalkScreen({ config, onEnd }) {
             className="type-row"
             onSubmit={(e) => {
               e.preventDefault()
+              unlock()
               send(draft)
               setDraft('')
             }}
@@ -410,12 +392,17 @@ export default function TalkScreen({ config, onEnd }) {
         )}
 
         <p className="controls-hint">
-          {SpeechRecognition ? 'Tap the mic or press Space to talk' : 'Voice needs Chrome. Typing works everywhere.'}
-          {latency !== null && <span className="latency">Reply in {latency.toFixed(1)} s</span>}
+          Tap the mic or press Space, then speak. It sends when you pause.
+          {timing && (
+            <span className="latency" title="Speech recognition · patient reply · voice start">
+              {timing.stt !== null && `hear ${(timing.stt / 1000).toFixed(1)}s · `}
+              reply {(timing.reply / 1000).toFixed(1)}s · voice {(timing.voice / 1000).toFixed(1)}s
+            </span>
+          )}
         </p>
       </footer>
 
-      {cameraOn && <SelfView onError={cameraFailed} />}
+      {cameraOn && <SelfView onReading={onStudent} onError={cameraFailed} />}
 
       {confirmEnd && (
         <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setConfirmEnd(false)}>

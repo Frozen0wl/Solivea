@@ -4,16 +4,31 @@ History and statistics are mock data for now; they will come from stored
 session results once the talk and results screens exist.
 """
 
+import threading
 import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel
 
 import patient
+import stt
 
 app = FastAPI(title="Solivea API")
+
+# Load Whisper in the background at startup so the first question isn't slow.
+threading.Thread(target=stt.warm_up, daemon=True).start()
+
+
+@app.post("/api/transcribe")
+async def transcribe(audio: UploadFile):
+    data = await audio.read()
+    if not data:
+        raise HTTPException(400, "Empty audio")
+    suffix = ".mp4" if "mp4" in (audio.content_type or "") else ".webm"
+    text, ms = stt.transcribe(data, suffix)
+    return {"text": text, "ms": ms}
 
 _now = datetime.now()
 
@@ -114,6 +129,9 @@ class SessionIn(BaseModel):
 
 class TurnIn(BaseModel):
     text: str
+    # Latest webcam reading from the browser, e.g. {"state": "tense", "eyeContact": false}.
+    # Not used by the mock patient; the LLM patient will put it into its prompt.
+    student: dict | None = None
 
 
 @app.post("/api/sessions")
@@ -139,10 +157,10 @@ def turn(sid: str, body: TurnIn):
     s = LIVE.get(sid)
     if not s:
         raise HTTPException(404, "Unknown session")
-    text, revealed = patient.reply(body.text, s["difficulty"])
-    s["turns"].append({"you": body.text, "patient": text})
+    text, emotion, revealed = patient.reply(body.text, s["difficulty"])
+    s["turns"].append({"you": body.text, "patient": text, "emotion": emotion, "student": body.student})
     s["hidden_fact_found"] |= revealed
-    return {"reply": text}
+    return {"reply": text, "emotion": emotion}
 
 
 @app.post("/api/sessions/{sid}/end")

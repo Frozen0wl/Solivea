@@ -889,3 +889,99 @@
     display: none;
   }
 }
+
+/* ---------- Patient avatar ---------- */
+.pt-avatar {
+  --size: clamp(200px, 42vh, 420px);
+  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+}
+
+.patient-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 32px;
+  overflow: hidden;
+  background: linear-gradient(160deg, #e9eef1, #dfe6ea);
+  box-shadow: 0 24px 60px rgba(23, 36, 47, 0.16);
+  transition: box-shadow 0.3s ease, transform 0.3s ease;
+}
+
+.patient-frame img,
+.patient-frame video,
+.patient-frame canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.patient-frame img {
+  animation: face-in 0.35s ease;
+}
+
+.patient-frame canvas {
+  transition: opacity 0.18s ease;
+}
+
+@keyframes face-in {
+  from { opacity: 0.4; }
+}
+
+.patient-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 32px;
+  border: 2px solid var(--blue);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pt-avatar.speaking .patient-frame {
+  box-shadow: 0 0 0 4px rgba(76, 106, 214, 0.35), 0 24px 60px rgba(76, 106, 214, 0.25);
+}
+
+.pt-avatar.speaking .patient-ring {
+  animation: frame-ripple 1.8s ease-out infinite;
+}
+
+.pt-avatar.speaking .r2 {
+  animation-delay: 0.9s;
+}
+
+@keyframes frame-ripple {
+  from { transform: scale(1); opacity: 0.5; }
+  to { transform: scale(1.1); opacity: 0; }
+}
+
+.pt-avatar.listening .patient-frame {
+  box-shadow: 0 0 0 4px rgba(42, 157, 143, 0.4), 0 24px 60px rgba(42, 157, 143, 0.2);
+}
+
+.pt-avatar.thinking .patient-frame,
+.pt-avatar.transcribing .patient-frame {
+  box-shadow: 0 0 0 3px rgba(76, 106, 214, 0.18), 0 24px 60px rgba(23, 36, 47, 0.16);
+}
+
+.status.transcribing {
+  color: var(--teal-deep);
+}
+
+/* Mic reacts to your voice level while listening */
+.mic-btn.listening {
+  box-shadow:
+    0 0 0 calc(8px + var(--level, 0) * 22px) rgba(217, 119, 106, 0.18),
+    0 12px 28px rgba(217, 119, 106, 0.35);
+  transition: box-shadow 0.08s linear, background 0.2s ease;
+}
+
+.mic-btn.transcribing:disabled {
+  background: var(--teal);
+  opacity: 0.6;
+}

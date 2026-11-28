@@ -81,11 +81,30 @@ FALLBACK = {
 HIDDEN_FACT = re.compile(r"twin brother")
 
 
-def reply(text: str, difficulty: str) -> tuple[str, bool]:
-    """Return (reply, revealed_hidden_fact)."""
+# Face/voice emotion for a reply (names match pipeline/assets/faces/mark/*.png).
+EMOTIONS = [
+    (r"brother|scared|worried", "sad"),
+    (r"burn|pain|worse|hurt", "pain"),
+    (r"pizza|coffee|beer|ate fast", "embarrassed"),
+    (r"thank", "relieved"),
+    (r"^(hm|what|don't know)", "frustrated"),
+]
+
+
+def emotion_for(answer: str) -> str:
+    a = answer.lower()
+    for pattern, emotion in EMOTIONS:
+        if re.search(pattern, a):
+            return emotion
+    return "anxious"
+
+
+def reply(text: str, difficulty: str) -> tuple[str, str, bool]:
+    """Return (reply, emotion, revealed_hidden_fact)."""
     t = text.lower()
     for pattern, answers in RULES:
         if re.search(pattern, t):
             answer = answers.get(difficulty) or answers.get("*") or next(iter(answers.values()))
-            return answer, bool(HIDDEN_FACT.search(answer))
-    return random.choice(FALLBACK.get(difficulty, FALLBACK["medium"])), False
+            return answer, emotion_for(answer), bool(HIDDEN_FACT.search(answer))
+    answer = random.choice(FALLBACK.get(difficulty, FALLBACK["medium"]))
+    return answer, emotion_for(answer), False
