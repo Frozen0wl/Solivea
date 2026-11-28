@@ -7,10 +7,14 @@
 Serves the repo root, because the deck loads Markus from ../pipeline/assets/. Listens on localhost only.
 Supports HTTP Range requests, which Safari needs to play intro.mov and which let Chrome seek in it.
 
-The deck embeds the live demo and signs it in by itself. It reads the demo's address and password from
-/presentation/demo.json, which this server builds from the repo-root .env (git-ignored):
-    DEMO_PASSWORD=...                        # the site's gate password
+The deck embeds the live demo and signs it in by itself. It reads the demo's address, sign-in token and
+password from /presentation/demo.json, which this server builds from the repo-root .env (git-ignored):
+    DEMO_TOKEN=...                           # = GATE_TOKEN on the server: sign-in link, no password typing
+    DEMO_PASSWORD=...                        # the site's gate password (fallback when there is no token)
     DEMO_URL=https://solivea.melihy.net      # optional, this is the default
+
+Most reliable of all: open the deck on the demo's own site, https://solivea.melihy.net/presentation/intro.html
+(see README → "Pitch deck on the server"). Then the demo frame is the same site and no browser blocks its login.
 """
 import json
 import os
@@ -60,7 +64,7 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         if self.path.split("?")[0] == "/presentation/demo.json":
             body = json.dumps({"url": _env("DEMO_URL", "https://solivea.melihy.net").rstrip("/"),
-                               "password": _env("DEMO_PASSWORD")}).encode()
+                               "token": _env("DEMO_TOKEN"), "password": _env("DEMO_PASSWORD")}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))

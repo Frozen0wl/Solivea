@@ -6,6 +6,9 @@ to /login, a small form. The right password sets a signed cookie that lasts GATE
 Settings (server .env, no defaults: the gate fails closed when they are missing):
   GATE_PASSWORD   the shared password
   GATE_SECRET     random key that signs the cookie (python -c "import secrets;print(secrets.token_hex(32))")
+  GATE_TOKEN      optional: a long random token for a sign-in link without typing the password,
+                  /login?token=<GATE_TOKEN>&next=/presentation/intro.html (used for the pitch deck).
+                  Treat the link like the password; change the token after the event.
 
 Run:  uvicorn gate:app --host 127.0.0.2 --port 8292
 """
@@ -23,6 +26,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 PASSWORD = os.environ.get("GATE_PASSWORD", "")
 SECRET = os.environ.get("GATE_SECRET", "").encode()
+TOKEN = os.environ.get("GATE_TOKEN", "")
 DAYS = float(os.environ.get("GATE_DAYS", "2"))
 COOKIE = "solivea_gate"
 
@@ -104,8 +108,13 @@ def _page(nxt: str, error: bool = False) -> HTMLResponse:
 
 
 @app.get("/login")
-def login_page(request: Request, next: str | None = None):
+async def login_page(request: Request, next: str | None = None, token: str | None = None):
     nxt = _safe_next(next)
+    if token is not None:  # sign-in link: /login?token=...&next=...
+        if TOKEN and SECRET and secrets.compare_digest(token.encode(), TOKEN.encode()):
+            return _signed_in(request, nxt)
+        await asyncio.sleep(1)  # slow down guessing
+        return _page(nxt, error=True)
     if _valid(request.cookies.get(COOKIE)):
         return RedirectResponse(nxt, status_code=303)
     return _page(nxt)
@@ -117,6 +126,11 @@ async def login(request: Request, password: str = Form(""), next: str = Form("/"
     if not (PASSWORD and SECRET and secrets.compare_digest(password.encode(), PASSWORD.encode())):
         await asyncio.sleep(1)  # slow down guessing
         return _page(nxt, error=True)
+    return _signed_in(request, nxt)
+
+
+def _signed_in(request: Request, nxt: str) -> RedirectResponse:
+    """Set the signed cookie and send the browser on to nxt."""
     exp = str(int(time.time() + DAYS * 86400))
     value, max_age = f"{exp}.{_sign(exp)}", int(DAYS * 86400)
     r = RedirectResponse(nxt, status_code=303)

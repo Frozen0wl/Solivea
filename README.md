@@ -53,6 +53,31 @@ DITTO_URL=wss://...trycloudflare.com/?token=...   # from the box owner; omit = n
 SIMLI_API_KEY=...      # optional, unused (no face builds left on the free plan)
 OPENAI_API_KEY=...     # optional, unused by the pipeline
 DEMO_PASSWORD=...      # pitch deck: the hosted site's gate password, so the embedded demo signs in
+DEMO_TOKEN=...         # pitch deck: = GATE_TOKEN on the server, a sign-in link instead of the password
 ```
+
+### Pitch deck on the server (most reliable for the pitch)
+
+Browsers block or drop a site's login cookie inside a frame from another site, which is why the deck on localhost
+could not keep the embedded demo signed in. Served from the demo's own site, the frame is the same site and the
+login always works. On the server:
+
+1. Deploy this branch's `backend/gate.py` and `presentation/` (intro.mov, pages/, img/ are in git).
+2. Server `.env`: add `GATE_TOKEN=` a long random value (`python3 -c "import secrets;print(secrets.token_urlsafe(32))"`).
+3. **Restart the gate process** (`uvicorn gate:app --host 127.0.0.2 --port 8292`). A running process does not pick up
+   new code.
+4. nginx: serve the deck behind the same `auth_request` as the app, for example:
+   ```nginx
+   location /presentation/ {
+       alias /path/to/Solivea/presentation/;
+       types { text/html html; image/webp webp; video/mp4 mov; }   # .mov is H.264, Chrome plays it as mp4
+       # plus the same auth_request / error_page lines the app's location uses
+   }
+   ```
+5. Open the deck with the sign-in link (no password typing):
+   `https://solivea.melihy.net/login?token=<GATE_TOKEN>&next=/presentation/intro.html`
+
+Check that the new gate runs: `curl -sI "https://solivea.melihy.net/login?token=wrong"` answers 401, and with the
+right token it answers 303 with a `set-cookie: solivea_gate=…`.
 
 Never commit `.env`. Keep `DITTO_URL` (it contains the renderer token) and share tokens out of public channels.

@@ -644,14 +644,22 @@ $("#retry").addEventListener("click", (e) => { e.stopPropagation(); retry(); });
 
 // ---------- the live demo: preloaded and signed in while we pitch ----------
 const demo = $("#demo"), frame = $("#demoFrame");
-let demoUrl = CONFIG.demoUrl;
+let demoUrl = CONFIG.demoUrl, demoToken = "";
+const signInLink = (next) => `${demoUrl}/login?token=${encodeURIComponent(demoToken)}&next=${encodeURIComponent(next)}`;
 async function loadDemo() {
   let password = "";
   try {
     const c = await (await fetch("demo.json", { cache: "no-store" })).json();
     if (c.url) demoUrl = c.url;
     password = c.password || "";
-  } catch { /* not served by serve.py: load the demo without signing in */ }
+    demoToken = c.token || "";
+  } catch { /* not served by serve.py: no password or token here */ }
+  // Best case: the deck is served by the demo's own site (https://…/presentation/intro.html). Then the frame is the
+  // same site, the login cookie from opening the deck is simply there, and no browser blocks it.
+  if (location.origin === new URL(demoUrl).origin) { frame.src = "/"; return; }
+  // Deck on another site (e.g. serve.py on localhost): sign in inside the frame with the token link. Works where the
+  // browser keeps a partitioned cookie in a cross-site frame (Chrome, Edge, Firefox); "Open in tab" is the fallback.
+  if (demoToken) { frame.src = signInLink("/"); return; }
   if (!password) { frame.src = demoUrl + "/"; return; }
   const form = Object.assign(document.createElement("form"), { method: "POST", action: demoUrl + "/login", target: "demoFrame" });
   for (const [name, value] of [["password", password], ["next", "/"]]) {
@@ -662,7 +670,7 @@ async function loadDemo() {
   form.remove();
 }
 $("#demoReload").addEventListener("click", loadDemo);
-$("#demoTab").addEventListener("click", () => window.open(demoUrl + "/", "_blank"));
+$("#demoTab").addEventListener("click", () => window.open(demoToken ? signInLink("/") : demoUrl + "/", "_blank"));
 $("#demoDone").addEventListener("click", () => goTo(current + 1));
 
 // ---------- "Avelios" -> "Solivea": every letter flies in an arc to its place in the new word ----------
