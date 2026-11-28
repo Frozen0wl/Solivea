@@ -128,6 +128,7 @@ class PoseCtrl:
         self.cur = {k: 0.0 for k in POSE_KEYS}
         self.alpha = float(1 - np.exp(-0.04 / max(tau_s, 0.04)))
         self.live: dict | None = None
+        self.turn: dict[int, float] = {}  # frame -> how far from the photo's pose (drives sharpening)
 
     def set_live(self, target: dict):
         """New target from the next generated frame (frames already rendered are not affected)."""
@@ -144,6 +145,8 @@ class PoseCtrl:
         for k in POSE_KEYS:
             self.cur[k] += self.alpha * (target[k] - self.cur[k])
         c = self.cur
+        self.turn[fid] = max(abs(c["yaw"]), 1.4 * abs(c["pitch"]), 1.2 * abs(c["roll"]))
+        self.turn.pop(fid - 200, None)
         out = {"delta_pitch": BASE_PITCH + c["pitch"], "delta_yaw": c["yaw"], "delta_roll": c["roll"]}
         if abs(c["gaze_x"]) > 0.05 or abs(c["gaze_y"]) > 0.05:
             d = np.zeros((1, 63), np.float32)  # same keypoints/scales as Ditto's own _eye_delta
@@ -156,12 +159,22 @@ class PoseCtrl:
         return out
 
 
+def sharpen(img: np.ndarray, amount: float, sigma: float = 1.2) -> np.ndarray:
+    """Unsharp mask. Ditto's output is softer than the source photo (decoder at 512 px, measured ~1/3 of
+    the photo's Laplacian sharpness) and gets softer the further the head turns (warping one photo):
+    yaw 30 deg measured 28 vs 46 at rest. amount ~0.6 at rest, ~1.1 at 30 deg restores 85-93."""
+    if amount <= 0:
+        return img
+    return cv2.addWeighted(img, 1 + amount, cv2.GaussianBlur(img, (0, 0), sigma), -amount, 0)
+
+
 class Renderer:
-    def __init__(self, out_size: int, jpeg_q: int):
+    def __init__(self, out_size: int, jpeg_q: int, sharpen_base: float = 0.6, sharpen_per_deg: float = 0.017):
         t = time.perf_counter()
         self.sdk = spo.StreamSDK("./checkpoints/ditto_cfg/v0.4_hubert_cfg_pytorch.pkl",
                                  "./checkpoints/ditto_pytorch")
         self.out_size, self.jpeg_q = out_size, jpeg_q
+        self.sharpen_base, self.sharpen_per_deg = sharpen_base, sharpen_per_deg
         # cache avatar registration per face image: setup() then costs ~ms instead of re-detecting
         reg = self.sdk.avatar_registrar
         cache: dict = {}
@@ -264,6 +277,9 @@ class Renderer:
             if max(h, w) != self.out_size:
                 s = self.out_size / max(h, w)
                 rgb = cv2.resize(rgb, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
+            if self.sharpen_base > 0:
+                turned = self.pose.turn.get(self.frame_idx, 0.0)
+                rgb = sharpen(rgb, min(1.3, self.sharpen_base + self.sharpen_per_deg * turned))
             ok, buf = cv2.imencode(".jpg", rgb[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_q])
             on_jpeg(self.frame_idx, buf.tobytes())
             self.frame_idx += 1
@@ -447,10 +463,11 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--size", type=int, default=512)
-    ap.add_argument("--jpeg-q", type=int, default=80)
+    ap.add_argument("--jpeg-q", type=int, default=92)
+    ap.add_argument("--sharpen", type=float, default=0.6, help="unsharp amount at rest (0 = off); grows with head turn")
     a = ap.parse_args()
     token = os.environ.get("DITTO_TOKEN", "")  # set by render/serve_public.sh; required when exposed
-    r = Renderer(a.size, a.jpeg_q)
+    r = Renderer(a.size, a.jpeg_q, sharpen_base=a.sharpen)
     r.warm()
     asyncio.run(serve(r, a.host, a.port, token))
 

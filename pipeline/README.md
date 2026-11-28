@@ -256,6 +256,13 @@ p.client.setPose('tilt_right')  /  p.client.setPose({ yaw: 10, roll: -6 })   // 
 - A gesture is a silent turn: it interrupts whatever the patient is saying.
 - Checked by measuring landmarks on rendered frames: tilt reaches ±12-13° and eases back, and the nod shows two
   down-up cycles.
+- **Sharpness:** Ditto animates by warping one photo, so its output is softer than the photo, and softer the further
+  the head turns. Measured by Laplacian variance on the face: 46 at rest, 28 at 30° yaw, against 127 for the photo.
+  The renderer now sharpens every frame, more strongly the further the head is turned, and encodes JPEG at
+  quality 92. That gives 100-115 at every pose, at 41 fps and ~43 KB/frame (~8.6 Mbit/s while talking).
+  Tune with `ditto_server.py --sharpen` (0 = off) and `--jpeg-q`.
+- Presets keep head angles moderate (yaw 18°, pitch 11°, roll 11°) and let the eyes carry the rest of the
+  look. Past ~25° yaw, the far side of the face starts to look painted-on even when sharpened.
 
 ## New patient (offline, best quality)
 

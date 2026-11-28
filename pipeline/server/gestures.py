@@ -10,13 +10,14 @@ from __future__ import annotations
 
 HOLD = {
     "neutral": {},
-    "look_away_left": {"yaw": -22, "gaze_x": -18},
-    "look_away_right": {"yaw": 22, "gaze_x": 18},
-    "look_down": {"pitch": 14, "gaze_y": -14},
+    # head angles kept moderate (warping one photo blurs with angle); the eyes carry the rest of the look
+    "look_away_left": {"yaw": -18, "gaze_x": -22},
+    "look_away_right": {"yaw": 18, "gaze_x": 22},
+    "look_down": {"pitch": 11, "gaze_y": -15},
     "look_up": {"pitch": -8, "gaze_y": 14},
     "avoid_eye_contact": {"gaze_x": -16, "gaze_y": -8},   # eyes only, head stays
-    "tilt_left": {"roll": -13},
-    "tilt_right": {"roll": 13},
+    "tilt_left": {"roll": -11},
+    "tilt_right": {"roll": 11},
     "lean_in": {"pitch": 6},
 }
 # rhythmic moves: (seconds from start, target)
