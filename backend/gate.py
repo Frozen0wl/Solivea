@@ -112,13 +112,20 @@ def login_page(request: Request, next: str | None = None):
 
 
 @app.post("/login")
-async def login(password: str = Form(""), next: str = Form("/")):
+async def login(request: Request, password: str = Form(""), next: str = Form("/")):
     nxt = _safe_next(next)
     if not (PASSWORD and SECRET and secrets.compare_digest(password.encode(), PASSWORD.encode())):
         await asyncio.sleep(1)  # slow down guessing
         return _page(nxt, error=True)
     exp = str(int(time.time() + DAYS * 86400))
+    value, max_age = f"{exp}.{_sign(exp)}", int(DAYS * 86400)
     r = RedirectResponse(nxt, status_code=303)
-    r.set_cookie(COOKIE, f"{exp}.{_sign(exp)}", max_age=int(DAYS * 86400), httponly=True, secure=True,
-                 samesite="lax", path="/")
+    if request.headers.get("sec-fetch-dest") == "iframe":
+        # Signed in inside a frame (the pitch deck in presentation/ embeds the demo). Browsers drop a
+        # SameSite=Lax cookie in a cross-site frame; SameSite=None + Partitioned (CHIPS) is kept, and only
+        # for that one embedding site. Written by hand: Starlette's partitioned= needs Python 3.14.
+        r.headers.append("set-cookie", f"{COOKIE}={value}; Max-Age={max_age}; Path=/; Secure; HttpOnly; "
+                                       "SameSite=None; Partitioned")
+    else:
+        r.set_cookie(COOKIE, value, max_age=max_age, httponly=True, secure=True, samesite="lax", path="/")
     return r
