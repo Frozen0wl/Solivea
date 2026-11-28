@@ -420,8 +420,12 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 <!-- mission: a patient for every med student, anywhere (one tile per click). Worldwide throughout:
      2,420 medical schools worldwide, and 36 countries with no medical school at all (Frenk et al., Lancet
      Commission "Health professionals for a new century", 2010; 2,409 schools in Rigby & Gururaja, JRSM Open 2017) ·
-     ~$2 per talk: our estimate from the real prompt size (3,900 tokens), 35 turns and 22-word replies at Claude API
-     prices, plus voice and GPU. Germany as an example if asked: ~27 min with an actor per student per year
+     < $1 per talk (measured from the patient eval: 35 answers, 4,200 characters of speech, 3,900-token prompt):
+     patient Claude Opus ~$0.13 (≈172k input tokens, almost all cached at $0.20/M; ~1.4k output at $20/M, plus some
+     thinking) + grader Claude Sonnet ~$0.07 + voice $0.07 (Voxtral, $0.016 per 1k characters) to $0.42 (ElevenLabs
+     v3, $0.08–0.10 per 1k) + face GPU $0.06–0.24 (RTX 5090 ~$0.72/h, renders only while he speaks) + speech-to-text
+     ~$0 (self-hosted Whisper) = about $0.30 (voice only, Voxtral) to $0.85 (ElevenLabs + live face).
+     Germany as an example if asked: ~27 min with an actor per student per year
      (Sommer et al. 2019: 1,290 h per faculty × ~39 faculties ÷ 113,383 students, Destatis) -->
 <section class="scene" id="s-mission">
   <div class="slide mv">
@@ -430,7 +434,7 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
     <div class="tiles three">
       <div class="tile card r step"><div class="big">2,400</div><p>medical schools worldwide</p></div>
       <div class="tile card then r step"><div class="big">36</div><p>countries without a single one</p></div>
-      <div class="tile card r step"><div class="big">~$2</div><p>per practice talk, anywhere</p></div>
+      <div class="tile card r step"><div class="big">&lt; $1</div><p>per practice talk, anywhere</p></div>
     </div>
     <p class="foot r">Lancet Commission 2010 · cost per talk: our estimate</p>
   </div>
