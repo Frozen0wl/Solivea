@@ -48,6 +48,7 @@ Put API keys in `.env` in the repo root (git-ignored):
 
 ```
 MISTRAL_API_KEY=...
+ELEVENLABS_API_KEY=...   # patient voices (ElevenLabs); without it Voxtral is used
 DITTO_URL=wss://...trycloudflare.com/?token=...   # from the box owner; omit = no live face
 SIMLI_API_KEY=...      # optional, unused (no face builds left on the free plan)
 OPENAI_API_KEY=...     # optional, unused by the pipeline

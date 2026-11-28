@@ -10,6 +10,7 @@ Browser WebSocket /ws/patient?patient=mark[&token=...]   (token required when ME
               speak may carry "pose": preset name | {"yaw":..} | keyframes (see server/gestures.py), held for the turn
               {"type": "gesture", "pose": "nod", "seconds": 2, "emotion": "sad", "turn"?}   silent head/eye move
               {"type": "pose", "pose": "look_away_left" | {"yaw": -15, ...}}   live target for the current turn
+              {"type": "voice", "voice": {"provider": "elevenlabs", "id": "...", "model"?: "eleven_v3"}}  session override
               {"type": "interrupt"}
   out (JSON)  {"type": "status", "video": bool}
               {"type": "turn_start", "turn", "emotion", "face_url", "idle_url" | null, "video": bool}
@@ -52,7 +53,7 @@ from emotions import EmotionSet  # noqa: E402
 from server.gestures import PRESETS, to_keys, to_live  # noqa: E402
 from server.ditto_link import DittoLink  # noqa: E402
 from server.fer import CLASSES as FER_CLASSES, FER  # noqa: E402
-from server.tts import VoxtralTTS  # noqa: E402
+from server.tts import EL_MODELS, VOXTRAL_VOICES, ElevenLabsTTS, VoxtralTTS, voice_of  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("patient")
@@ -80,7 +81,35 @@ def idle_url(pid: str, face: str) -> str | None:
     """Pre-baked idle loop (render/bake_idle.py) for this face, if any."""
     return f"/idle/{pid}/{face}.mp4" if (IDLE / pid / f"{face}.mp4").exists() else None
 
-tts = VoxtralTTS()
+voxtral = VoxtralTTS()
+eleven = ElevenLabsTTS() if os.environ.get("ELEVENLABS_API_KEY") else None
+
+
+def _check_voice(v) -> dict:
+    if not isinstance(v, dict) or v.get("provider") not in ("elevenlabs", "voxtral") or not NAME_ANY.match(str(v.get("id", ""))):
+        raise ValueError('voice must be {"provider": "elevenlabs"|"voxtral", "id": "...", "model"?: "..."}')
+    if v.get("model") and v["model"] not in EL_MODELS:
+        raise ValueError(f"model must be one of {list(EL_MODELS)}")
+    return {"provider": v["provider"], "id": v["id"], **({"model": v["model"]} if v.get("model") else {})}
+
+
+async def speech(text: str, voice: dict, emotion, fallback_voxtral: str):
+    """Stream one sentence in the patient's voice. ElevenLabs failures before any audio (quota, network)
+    fall back to Voxtral so the patient never goes silent."""
+    if voice["provider"] == "elevenlabs" and eleven is not None:
+        got_audio = False
+        try:
+            async for pcm in eleven.stream(text, voice["id"], emotion.voice, voice.get("model"), emotion.name):
+                got_audio = True
+                yield pcm
+            return
+        except Exception as ex:  # noqa: BLE001
+            if got_audio:
+                raise
+            log.warning("ElevenLabs failed (%s); falling back to Voxtral", ex)
+    vid = voice["id"] if voice["provider"] == "voxtral" else fallback_voxtral
+    async for pcm in voxtral.stream(text, vid, emotion.voice):
+        yield pcm
 fer = FER()
 ditto = DittoLink(DITTO_URL)
 sessions: set["Session"] = set()
@@ -101,6 +130,7 @@ def load_scenario(pid: str) -> dict:
 
 
 NAME = re.compile(r"^[a-z0-9_-]{1,32}$")
+NAME_ANY = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def _check_name(kind: str, v: str):
@@ -184,6 +214,7 @@ def patients():
         except KeyError:
             continue  # no neutral face uploaded yet
         out.append({"id": sc["id"], "name": sc["name"], "default_emotion": sc.get("default_emotion", "neutral"),
+                    "voice": voice_of(sc),
                     "emotions": {n: f"/faces/{sc['id']}/{k}.png" for n, k in keys.items()},
                     "idle": {n: idle_url(sc["id"], k) for n, k in keys.items()}})
     return out
@@ -198,7 +229,12 @@ async def create_patient(request: Request):
     _check_name("id", pid)
     path = SCENARIOS / f"{pid}.json"
     sc = json.loads(path.read_text()) if path.exists() else {}
-    sc.update({k: v for k, v in body.items() if k in ("name", "age", "occupation", "voice_id", "appearance",
+    if "voice" in body:
+        try:
+            body["voice"] = _check_voice(body["voice"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    sc.update({k: v for k, v in body.items() if k in ("name", "age", "occupation", "voice_id", "voice", "appearance",
                                                        "personality", "default_emotion", "emotions")})
     sc["id"] = pid
     sc.setdefault("name", pid.title())
@@ -253,6 +289,19 @@ async def put_face(pid: str, emotion: str, request: Request, normalize_photo: bo
             "normalize": {k: v for k, v in info.items() if k != "A"}}
 
 
+@app.get("/media/voices", dependencies=[Depends(require_token)])
+async def media_voices():
+    """Voices for the picker: the ElevenLabs account's voices, Voxtral presets, ElevenLabs models and quota."""
+    el, quota = [], None
+    if eleven is not None:
+        try:
+            el, quota = await eleven.voices(), await eleven.quota()
+        except Exception as e:  # noqa: BLE001
+            log.warning("could not list ElevenLabs voices: %s", e)
+    return {"default_provider": "elevenlabs" if eleven else "voxtral", "elevenlabs": el, "voxtral": VOXTRAL_VOICES,
+            "elevenlabs_models": EL_MODELS, "elevenlabs_quota": quota}
+
+
 @app.post("/media/sync", dependencies=[Depends(require_token)])
 async def media_sync():
     """Pull characters other teammates added to the shared renderer (also runs on every reconnect)."""
@@ -299,7 +348,8 @@ class Session:
     def __init__(self, ws: WebSocket, pid: str):
         self.ws, self.pid = ws, pid
         sc = load_scenario(pid)
-        self.voice = sc.get("voice_id", "voice_485")
+        self.voice = voice_of(sc)                         # patient's voice (may be overridden per session)
+        self.voxtral_voice = sc.get("voice_id", "voice_485")  # fallback if ElevenLabs fails
         self.emos = EmotionSet.from_scenario(sc.get("emotions"))
         self.turn = -1
         self.ditto_utt = -1
@@ -339,6 +389,10 @@ class Session:
     async def handle(self, m: dict):
         if m["type"] == "interrupt":
             await self.interrupt()
+        elif m["type"] == "voice":
+            # session-only voice override (preview); persist with POST /media/patients {"id", "voice"}
+            self.voice = _check_voice(m.get("voice"))
+            await self.send_json({"type": "voice", "voice": self.voice})
         elif m["type"] == "pose":
             if self.worker is not None and not self.worker.done():
                 await ditto.pose(to_live(m.get("pose")))
@@ -392,7 +446,8 @@ class Session:
         try:
             while (seg := await self.segments.get()) is not None:
                 e = self.emos.resolve(seg.get("emotion"))
-                source = _silence(seg["silence"]) if "silence" in seg else tts.stream(seg["text"], self.voice, e.voice)
+                source = (_silence(seg["silence"]) if "silence" in seg
+                          else speech(seg["text"], self.voice, e, self.voxtral_voice))
                 async for pcm in source:
                     if self.cancelled:
                         return

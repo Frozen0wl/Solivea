@@ -225,6 +225,36 @@ The demo page has the same flow under "+ add character".
 Renderer messages behind this: `put_face`, `put_meta`, `get_face`, and `faces` (with metadata). See the docstring of
 `render/ditto_server.py`.
 
+## Voices (ElevenLabs, Voxtral fallback)
+
+With `ELEVENLABS_API_KEY` in `.env`, patients speak with **ElevenLabs**; otherwise with Mistral **Voxtral**.
+
+- **Per patient:** the voice is stored in the scenario, `"voice": {"provider": "elevenlabs", "id": "<voice id>",
+  "model": "eleven_v3"}`. The old `"voice_id"` stays as the Voxtral fallback.
+- **Defaults:** Markus = Chris, Mark = Eric, Ruth = Matilda (all v3).
+- **Models** (measured first audio from the media server):
+
+  | Model | First audio | Emotion |
+  |---|---|---|
+  | `eleven_v3` | 0.6-0.8 s | most expressive; performs audio tags mapped from the patient emotion (anxious → `[nervous]`, sad → `[sad]`, pain → `[pained]`, ...). Checked by transcribing the output: tags are performed, never read aloud |
+  | `eleven_flash_v2_5` | ~0.32 s | fastest; no tags, emotion only from the wording |
+  | Voxtral (fallback) | ~0.4 s | its own emotion tags |
+
+- **Fallback:** if ElevenLabs fails before any audio (quota used up, bad voice, network), the sentence is
+  spoken with Voxtral instead, so the patient never goes silent. Tested with a non-existent voice id.
+- **Choosing a voice:** the demo page has a picker (all ElevenLabs voices on the account plus the Voxtral
+  presets, the model, *preview*, *save for patient*, remaining ElevenLabs characters).
+- **API:**
+  - `GET /media/voices`
+  - `POST /media/patients {"id", "voice": {...}}` saves the voice.
+  - WebSocket `{"type": "voice", "voice": {...}}` or `client.setVoice(voice)` overrides it for the current
+    session only.
+- The talk screen needs no change: it uses whatever voice is saved for the patient.
+- **Quota:** the current ElevenLabs key is pay-as-you-go with a 10,000-character limit, roughly 50-100
+  patient replies. When it runs out, the Voxtral fallback takes over.
+- **Saved voices don't sync between teammates.** They're stored per media server. Sync only pulls patients
+  someone doesn't have yet, so each teammate picks or saves their own.
+
 ## Expression changes (smooth transitions)
 
 `AvatarStage` (`web/src/lib/avatarStage.ts`, framework-free) shows the still image, idle loop and live frames

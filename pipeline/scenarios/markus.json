@@ -4,7 +4,16 @@
   "voice_id": "voice_485",
   "default_emotion": "anxious",
   "emotions": [
-    {"name": "embarrassed", "fallback": "anxious", "voice": "apologetic",
-     "face": "an embarrassed, sheepish expression, eyes glancing slightly down, awkward closed-mouth half-smile"}
-  ]
+    {
+      "name": "embarrassed",
+      "fallback": "anxious",
+      "voice": "apologetic",
+      "face": "an embarrassed, sheepish expression, eyes glancing slightly down, awkward closed-mouth half-smile"
+    }
+  ],
+  "voice": {
+    "provider": "elevenlabs",
+    "id": "iP95p4xoKVk53GoZ742B",
+    "model": "eleven_v3"
+  }
 }

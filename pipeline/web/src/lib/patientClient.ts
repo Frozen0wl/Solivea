@@ -8,6 +8,9 @@
 
 export type Segment = { text: string; emotion?: string }
 
+/** ElevenLabs (default) or Voxtral voice; see GET /media/voices for the choices. */
+export type Voice = { provider: 'elevenlabs' | 'voxtral'; id: string; model?: 'eleven_v3' | 'eleven_flash_v2_5' }
+
 /** Head/eye pose: a preset name (see GET /media/presets), a held pose, or keyframes. Degrees, as the viewer
  * sees it: +yaw head to viewer's right, +pitch chin down, +roll tilt to viewer's right, +gaze_x eyes to
  * viewer's right, +gaze_y eyes up. Turning the head alone keeps the eyes on the camera; add gaze to look away. */
@@ -147,6 +150,11 @@ export class PatientClient {
     this.resetTurn(turn)
     this.send({ type: 'gesture', turn, pose, seconds: opts.seconds ?? 2, emotion: opts.emotion })
     return turn
+  }
+
+  /** Use another voice for this session (preview). Persist it with POST /media/patients {"id", "voice"}. */
+  setVoice(voice: Voice) {
+    this.send({ type: 'voice', voice })
   }
 
   /** Change head/eyes during the current turn (affects frames not rendered yet). Held presets or a pose. */

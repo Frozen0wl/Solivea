@@ -6,8 +6,9 @@ import { useEffect, useState } from 'react'
 import { PatientAvatar, usePatient, type PatientInfo } from './components/PatientAvatar'
 import { StudentEmotionPanel } from './components/StudentEmotionPanel'
 import type { StudentReading } from './lib/studentEmotion'
-import { mediaToken, type Pose } from './lib/patientClient'
+import { mediaToken, type Pose, type Voice } from './lib/patientClient'
 import { AddPatient } from './components/AddPatient'
+import { VoicePicker } from './components/VoicePicker'
 
 const GESTURES: Pose[] = ['nod', 'shake', 'look_away_left', 'look_away_right', 'look_down', 'look_up',
   'avoid_eye_contact', 'tilt_left', 'tilt_right']
@@ -103,6 +104,8 @@ export default function App() {
               <button key={e} onClick={() => { setText(t); setEmotion(e); say(t, e) }}>{e}</button>
             ))}
           </div>
+          <VoicePicker client={p.client} patientId={pid} current={(info as PatientInfo & { voice?: Voice } | undefined)?.voice}
+            previewText={text} previewEmotion={emotion} onSaved={() => setReload((n) => n + 1)} />
           <div className="samples">
             {GESTURES.map((g) => <button key={String(g)} className="ghost" onClick={() => gesture(g)}>{String(g).replaceAll('_', ' ')}</button>)}
           </div>
