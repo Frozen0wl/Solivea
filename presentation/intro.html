@@ -186,7 +186,7 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 /* ---------- proof: what the demo showed, measured (one tile per click) ---------- */
 .proof, .hire { text-align: center; }
 .proof .title, .hire .title { font-size: clamp(40px, 5vw, 88px); }
-.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1.4vw; margin-top: 6vh; }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1.2vw; margin-top: 6vh; }
 .tile { padding: 4.5vh 1.2vw 4vh; display: flex; flex-direction: column; align-items: center; gap: 2.6vh; }
 .tile .big { height: clamp(60px, 6.4vw, 110px); display: grid; place-items: center; font-family: var(--serif);
   font-size: clamp(54px, 5.6vw, 100px); line-height: 1; font-variant-numeric: tabular-nums; }
@@ -394,6 +394,9 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
       </div><p>Interrupt him anytime</p></div>
       <div class="tile card r step"><div class="big levels3"><span>Talkative</span><span>Ordinary</span><span class="on">Guarded</span></div>
         <p>Plays it down, never lies</p></div>
+      <div class="tile card r step"><div class="big">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 12.5l2 2 4-4.5"/><path d="M9 18h6"/></svg>
+      </div><p>Feedback to act on</p></div>
     </div>
   </div>
 </section>
