@@ -93,6 +93,27 @@ ssh nc-9-3-3 'bash /var/tmp/toyi_solivea/pipeline/render/serve_public.sh stop'  
   - If several people test at once, the "mouth stopped moving" moments are this. A second renderer (another
     lab 5090) would let two people get the face at the same time.
 
+**Which box (2026-11-29):** the renderer runs on **nc-11-2-1 (RTX 5080)** with face restoration off: 32 fps
+in-process, and a 14 s reply streamed through the public URL with no lateness. nc-9-3-3 (5090) still runs, but another
+student's training job took its GPU (95%), and it dropped to ~16 fps with restoration, 19 without.
+- **Before moving or restarting, check the GPU:** on a box shared with another job, frames fall behind and
+  the player skips them. Check `nvidia-smi` and pick a box whose GPU is idle.
+- **Ditto alone, in-process:**
+
+  | GPU | restoration on | restoration off |
+  |---|---|---|
+  | 5090 | 30 fps | 39 fps |
+  | 5080 | 22 fps | 32 fps |
+  | 5090 shared with a training job | 14 fps | 19 fps |
+
+  Playback needs 25.
+- **Moving to a new box:**
+  1. `scp ops/setup_render_box.sh` to it and run it there (about 6 min).
+  2. Rsync `pipeline/`.
+  3. Copy the API-added patient folders and `.ditto_token` from the old box, so the token stays the same.
+  4. `echo 0 > $R/.ditto_restore` on a 5080.
+  5. Run `serve_public.sh`, and send the team the new `DITTO_URL` line.
+
 ### B. Media server on your laptop (everyone)
 
 ```bash
