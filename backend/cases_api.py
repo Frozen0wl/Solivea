@@ -330,6 +330,9 @@ def _custom(case_id: str) -> Path:
 
 
 def _unique_id(base: str) -> str:
+    # fixed routes under /api/cases/ would shadow a case with these ids
+    if base in {"planned", "draft", "selftest"}:
+        base = f"{base}-case"
     cid, n = base, 2
     while persona.case_path(cid):
         cid = f"{base[:28]}-{n}"
