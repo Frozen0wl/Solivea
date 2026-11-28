@@ -1,4 +1,4 @@
-"""Client side of render/ditto_server.py, kept connected through the SSH tunnel.
+"""Client side of render/ditto_server.py (SSH tunnel or the box's public wss:// endpoint).
 
 If the renderer is down, `available` is False and turns go out voice-only (browser shows the
 static emotion image). Audio is never blocked on this link.
@@ -6,6 +6,8 @@ static emotion image). Audio is never blocked on this link.
 from __future__ import annotations
 
 import asyncio
+import base64
+import itertools
 import json
 import logging
 import struct
@@ -27,6 +29,9 @@ class DittoLink:
         self.on_status: Callable[[bool], Awaitable[None]] | None = None
         self._rs: soxr.ResampleStream | None = None
         self._task: asyncio.Task | None = None
+        self._pending: dict[str, asyncio.Future] = {}
+        self._req = itertools.count(1)
+        self.on_connect: Callable[[], Awaitable[None]] | None = None
 
     @property
     def available(self) -> bool:
@@ -44,15 +49,26 @@ class DittoLink:
                     self.ws = ws
                     log.info("connected %s", self.url.split("?")[0])
                     await self._status(True)
+                    if self.on_connect:
+                        asyncio.create_task(self.on_connect())
                     async for msg in ws:
                         if isinstance(msg, bytes):
                             utt, idx, _ = HEADER.unpack_from(msg)
                             if self.on_frame:
                                 await self.on_frame(utt, idx, msg[HEADER.size:])
-                        elif self.on_event:
-                            await self.on_event(json.loads(msg))
+                        else:
+                            m = json.loads(msg)
+                            fut = self._pending.pop(str(m.get("req")), None) if m.get("req") else None
+                            if fut and not fut.done():
+                                fut.set_result(m)
+                            elif self.on_event:
+                                await self.on_event(m)
             except Exception as e:  # noqa: BLE001 - keep reconnecting whatever happens
                 log.warning("renderer link down: %s", e)
+            for fut in self._pending.values():
+                if not fut.done():
+                    fut.set_exception(ConnectionError("renderer link down"))
+            self._pending.clear()
             if self.ws is not None:
                 self.ws = None
                 await self._status(False)
@@ -71,9 +87,48 @@ class DittoLink:
         except Exception:  # noqa: BLE001
             return False
 
-    async def begin(self, utt: int, face: str, emo) -> bool:
+    async def request(self, msg: dict, timeout: float = 60) -> dict:
+        """Send a request to the renderer and wait for its reply (matched by "req")."""
+        if self.ws is None:
+            raise ConnectionError("renderer not connected")
+        rid = f"r{next(self._req)}"
+        fut = asyncio.get_running_loop().create_future()
+        self._pending[rid] = fut
+        if not await self._send(json.dumps({**msg, "req": rid})):
+            self._pending.pop(rid, None)
+            raise ConnectionError("renderer send failed")
+        try:
+            reply = await asyncio.wait_for(fut, timeout)
+        finally:
+            self._pending.pop(rid, None)
+        if reply.get("type") == "error":
+            raise ValueError(reply.get("msg", "renderer error"))
+        return reply
+
+    # -- characters on the shared renderer --
+    async def faces(self) -> dict:
+        return await self.request({"type": "faces"})
+
+    async def put_face(self, face: str, png: bytes) -> dict:
+        return await self.request({"type": "put_face", "face": face, "png_b64": base64.b64encode(png).decode()}, 120)
+
+    async def put_meta(self, patient: str, meta: dict) -> dict:
+        return await self.request({"type": "put_meta", "patient": patient, "meta": meta})
+
+    async def get_face(self, face: str) -> bytes:
+        return base64.b64decode((await self.request({"type": "get_face", "face": face}))["png_b64"])
+
+    # -- utterances --
+    async def begin(self, utt: int, face: str, emo, pose: list[dict] | None = None) -> bool:
         self._rs = soxr.ResampleStream(24000, 16000, 1, dtype="float32")
-        return await self._send(json.dumps({"type": "start", "utt": utt, "face": face, "emo": list(emo)}))
+        msg = {"type": "start", "utt": utt, "face": face, "emo": list(emo)}
+        if pose:
+            msg["pose"] = pose
+        return await self._send(json.dumps(msg))
+
+    async def pose(self, target: dict):
+        """Live head/gaze target for the current utterance (frames not yet rendered)."""
+        await self._send(json.dumps({"type": "pose", **target}))
 
     async def feed(self, pcm24k: np.ndarray):
         if self._rs is None:

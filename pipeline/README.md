@@ -50,6 +50,7 @@ Mistral `voxtral-mini-tts-3-0` for the voice, MediaPipe Face Landmarker plus
 | `render/serve_public.sh` | 5090 box | token + Cloudflare tunnel on the box: exposes only the renderer (`DITTO_URL` for the team) |
 | `render/bake_idle.py`, `eval_render.py`, `test_client.py` | laptop | idle loops; renderer checks (A/V offset, interrupt, all faces); latency probe |
 | `server/app.py` | laptop | FastAPI media server: TTS, renderer link, browser WebSocket, `/media/fer`, demo page (port **8100**) |
+| `server/gestures.py` | laptop | head/gaze presets → Ditto pose keyframes |
 | `server/fer.py` | laptop | student expression classifier (16 MB ONNX, downloaded on first use, SHA-256 checked, ~10-20 ms per crop on CPU) |
 | `server/smoke.py` | laptop | headless end-to-end check |
 | `web/` | browser | `PatientClient` (sync/playback), `<PatientAvatar>`, `StudentEmotion` + demo page |
@@ -195,7 +196,68 @@ p.client.interrupt()                          // student barged in
 - `PatientClient` takes the token from `?token=` in the page URL or from `VITE_MEDIA_TOKEN`.
 - A rejected token is reported through the `error` event, and the client stops retrying.
 
-## New patient
+## Characters (add a patient from one photo)
+
+Every media server can add characters to the shared renderer. Media servers sync with the renderer whenever
+they (re)connect, or on `POST /media/sync`, so a character added by one teammate shows up for everyone.
+
+```bash
+# 1. create the patient (voice ids: see the Voxtral voice table; Rob/James/Sheila/Margaret/David/Mary in the demo)
+curl -X POST localhost:8100/media/patients -H 'Content-Type: application/json' \
+     -d '{"id": "ruth", "name": "Ruth", "voice_id": "voice_447", "default_emotion": "neutral"}'
+# 2. upload a neutral face: any photo (close-up, portrait, wide video frame); the face is found, straightened, cropped
+curl -X PUT --data-binary @photo.jpg localhost:8100/media/patients/ruth/faces/neutral
+#  -> {"face_url": "/faces/ruth/neutral.png", "renderer": "ok", "normalize": {...}}
+# optional: more expressions (other emotions fall back to neutral; Ditto still adds the expression)
+curl -X PUT --data-binary @ruth_sad.png "localhost:8100/media/patients/ruth/faces/sad?normalize_photo=false"
+```
+
+The demo page has the same flow under "+ add character".
+
+- Errors are explicit: no or several faces → 422; the renderer can't track the face → `"renderer": "refused: …"`.
+- Ids and emotion names are `[a-z0-9_-]{1,32}`. The renderer holds at most 40 patients.
+- New characters have no idle loop, so a still image shows between turns. Bake one with `render/bake_idle.py`.
+- Better results come from a clean studio portrait plus per-emotion images: see "New patient (offline, best quality)".
+- The scenario JSON written by `POST /media/patients` only holds the fields the media server needs (name, voice,
+  emotions). Commit it together with the faces if the patient should stay in the repo.
+
+Renderer messages behind this: `put_face`, `put_meta`, `get_face`, and `faces` (with metadata). See the docstring of
+`render/ditto_server.py`.
+
+## Head pose and gaze
+
+Head turn, tilt, nod and gaze run inside Ditto, so they stay in sync with the lip movement.
+
+```ts
+p.client.speak([{ text, emotion: 'sad' }], { pose: 'look_down' })        // hold a pose while speaking
+p.client.gesture('nod', { seconds: 2 })                                  // silent move, e.g. while the student talks
+p.client.gesture([{ t: 0, yaw: -20, gaze_x: -15 }, { t: 1.5, yaw: 0, gaze_x: 0 }], { seconds: 2 })  // keyframes
+p.client.setPose('tilt_right')  /  p.client.setPose({ yaw: 10, roll: -6 })   // live, during the current turn
+```
+
+| Preset | What |
+|---|---|
+| `nod`, `shake` | rhythmic yes / no |
+| `look_away_left`, `look_away_right` | head and eyes turn away (avoidance, thinking) |
+| `look_down`, `look_up` | head and eyes down / up |
+| `avoid_eye_contact` | eyes only, head stays |
+| `tilt_left`, `tilt_right`, `lean_in` | head tilt / slight forward lean |
+| `neutral` | back to centre |
+
+- Fields are in degrees, as the viewer sees them: `yaw` (+ head to the viewer's right, max 35), `pitch`
+  (+ chin down, 25), `roll` (+ tilt to the viewer's right, 25), `gaze_x` (+ eyes to the viewer's right, 30) and
+  `gaze_y` (+ eyes up, 25; down is capped at −15, because further reads as closed eyes). `GET /media/presets`
+  lists them.
+- Turning only the head keeps the eyes on the camera (Ditto's gaze correction). To look away, add gaze in the
+  same direction, as the presets do.
+- Changes ease in over ~0.2 s.
+- Live `setPose` affects frames that haven't been rendered yet. Rendering runs ahead of playback by about the
+  length of the TTS audio already received, so for exact timing, pass the pose with `speak`/`gesture`.
+- A gesture is a silent turn: it interrupts whatever the patient is saying.
+- Checked by measuring landmarks on rendered frames: tilt reaches ±12-13° and eases back, and the nod shows two
+  down-up cycles.
+
+## New patient (offline, best quality)
 
 ```bash
 # on the image box (ops/setup_image_box.sh), from /var/tmp/toyi_solivea/pipeline/avatar

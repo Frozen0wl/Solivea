@@ -6,7 +6,12 @@ import { useEffect, useState } from 'react'
 import { PatientAvatar, usePatient, type PatientInfo } from './components/PatientAvatar'
 import { StudentEmotionPanel } from './components/StudentEmotionPanel'
 import type { StudentReading } from './lib/studentEmotion'
-import { mediaToken } from './lib/patientClient'
+import { mediaToken, type Pose } from './lib/patientClient'
+import { AddPatient } from './components/AddPatient'
+
+const GESTURES: Pose[] = ['nod', 'shake', 'look_away_left', 'look_away_right', 'look_down', 'look_up',
+  'avoid_eye_contact', 'tilt_left', 'tilt_right']
+const SPEAK_POSES = ['', 'look_down', 'look_away_left', 'avoid_eye_contact', 'tilt_left', 'lean_in']
 
 const SAMPLES: [string, string][] = [
   ['anxious', "Honestly, it's probably nothing. It's this burning in my chest, since last night."],
@@ -26,6 +31,8 @@ export default function App() {
   const [cam, setCam] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [speakPose, setSpeakPose] = useState('')
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     fetch(`/media/patients?token=${encodeURIComponent(mediaToken())}`)
@@ -38,12 +45,16 @@ export default function App() {
       })
       .catch((e: Error) => setLoadError(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pid])
+  }, [pid, reload])
 
   const info = patients.find((x) => x.id === pid)
   const say = async (t = text, e = emotion) => {
     await p.client.unlockAudio()
-    p.client.speak([{ text: t, emotion: e }])
+    p.client.speak([{ text: t, emotion: e }], speakPose ? { pose: speakPose as Pose } : {})
+  }
+  const gesture = async (g: Pose) => {
+    await p.client.unlockAudio()
+    p.client.gesture(g, { seconds: 2.2, emotion })
   }
   const onStudent = (r: StudentReading) =>
     setLog((l) => [`${new Date().toLocaleTimeString()} student: ${r.state}, ${r.eyeContact ? 'eye contact' : 'looking away'}`, ...l].slice(0, 12))
@@ -81,6 +92,9 @@ export default function App() {
             <select value={emotion} onChange={(e) => setEmotion(e.target.value)}>
               {Object.keys(info?.emotions ?? { neutral: '' }).map((k) => <option key={k}>{k}</option>)}
             </select>
+            <select value={speakPose} onChange={(e) => setSpeakPose(e.target.value)} title="head pose while speaking">
+              {SPEAK_POSES.map((k) => <option key={k} value={k}>{k || 'pose: natural'}</option>)}
+            </select>
             <button onClick={() => say()}>Speak</button>
             <button onClick={() => p.client.interrupt()} disabled={!p.speaking}>Interrupt</button>
           </div>
@@ -89,6 +103,10 @@ export default function App() {
               <button key={e} onClick={() => { setText(t); setEmotion(e); say(t, e) }}>{e}</button>
             ))}
           </div>
+          <div className="samples">
+            {GESTURES.map((g) => <button key={String(g)} className="ghost" onClick={() => gesture(g)}>{String(g).replaceAll('_', ' ')}</button>)}
+          </div>
+          <AddPatient onAdded={(id) => { setReload((n) => n + 1); setPid(id) }} />
           <label><input type="checkbox" checked={cam} onChange={(e) => setCam(e.target.checked)} /> student webcam emotion</label>
           <StudentEmotionPanel enabled={cam} onChange={onStudent} />
           <ul className="log">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>

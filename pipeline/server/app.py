@@ -7,6 +7,9 @@ Browser WebSocket /ws/patient?patient=mark[&token=...]   (token required when ME
   in  (JSON)  {"type": "speak", "turn": 3, "segments": [{"text": "...", "emotion": "anxious"}], "final": true}
               several "speak" messages may share a turn (sentence streaming from an LLM); the turn's face
               and emotion are fixed by its first segment, later segments only change the voice tag.
+              speak may carry "pose": preset name | {"yaw":..} | keyframes (see server/gestures.py), held for the turn
+              {"type": "gesture", "pose": "nod", "seconds": 2, "emotion": "sad", "turn"?}   silent head/eye move
+              {"type": "pose", "pose": "look_away_left" | {"yaw": -15, ...}}   live target for the current turn
               {"type": "interrupt"}
   out (JSON)  {"type": "status", "video": bool}
               {"type": "turn_start", "turn", "emotion", "face_url", "idle_url" | null, "video": bool}
@@ -25,6 +28,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import secrets
 import struct
 import sys
@@ -40,7 +44,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT.parent / ".env")
 
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+
+from avatar.normalize import ManyFaces, NoFace, normalize  # noqa: E402
 from emotions import EmotionSet  # noqa: E402
+from server.gestures import PRESETS, to_keys, to_live  # noqa: E402
 from server.ditto_link import DittoLink  # noqa: E402
 from server.fer import CLASSES as FER_CLASSES, FER  # noqa: E402
 from server.tts import VoxtralTTS  # noqa: E402
@@ -91,6 +100,50 @@ def load_scenario(pid: str) -> dict:
     return json.loads((SCENARIOS / f"{pid}.json").read_text())
 
 
+NAME = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+def _check_name(kind: str, v: str):
+    if not NAME.match(v or ""):
+        raise HTTPException(400, f"{kind} must match [a-z0-9_-]{{1,32}}")
+
+
+async def sync_with_renderer() -> dict:
+    """Two-way sync of characters with the shared renderer, so every teammate's media server sees the
+    same patients: pull faces/metadata we don't have, push ours the renderer doesn't have."""
+    if not ditto.available:
+        return {"renderer": False}
+    remote = await ditto.faces()
+    rfaces, rmeta = set(remote.get("faces", [])), remote.get("meta", {})
+    pulled, pushed = [], []
+    for pid, meta in rmeta.items():
+        if NAME.match(pid) and not (SCENARIOS / f"{pid}.json").exists():
+            (SCENARIOS / f"{pid}.json").write_text(json.dumps({**meta, "id": pid}, indent=2))
+            pulled.append(f"{pid}.json")
+    for face in rfaces:
+        pid, emo = face.split("/")
+        dst = FACES / pid / f"{emo}.png"
+        if NAME.match(pid) and NAME.match(emo) and not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(await ditto.get_face(face))
+            pulled.append(face)
+    for sc in SCENARIOS.glob("*.json"):
+        pid = sc.stem
+        if pid not in rmeta and NAME.match(pid):
+            await ditto.put_meta(pid, json.loads(sc.read_text()))
+            pushed.append(f"{pid}.json")
+        for f in (FACES / pid).glob("*.png"):
+            if f"{pid}/{f.stem}" not in rfaces and NAME.match(f.stem):
+                try:
+                    await ditto.put_face(f"{pid}/{f.stem}", f.read_bytes())
+                    pushed.append(f"{pid}/{f.stem}")
+                except ValueError as e:
+                    log.warning("renderer refused %s/%s: %s", pid, f.stem, e)
+    if pulled or pushed:
+        log.info("renderer sync: pulled %s, pushed %s", pulled, pushed)
+    return {"renderer": True, "pulled": pulled, "pushed": pushed}
+
+
 @app.on_event("startup")
 async def _startup():
     async def on_frame(utt, idx, jpg):
@@ -108,7 +161,14 @@ async def _startup():
                 s.video_done.set()  # renderer gone mid-turn: finish the turn voice-only
             await s.send_json({"type": "status", "video": up})
 
+    async def on_connect():
+        try:
+            await sync_with_renderer()
+        except Exception as e:  # noqa: BLE001
+            log.warning("renderer sync failed: %s", e)
+
     ditto.on_frame, ditto.on_event, ditto.on_status = on_frame, on_event, on_status
+    ditto.on_connect = on_connect
     ditto.start()
 
 
@@ -119,11 +179,93 @@ def patients():
         sc = json.loads(p.read_text())
         emos = EmotionSet.from_scenario(sc.get("emotions"))
         baked = {f.stem for f in (FACES / sc["id"]).glob("*.png")}
-        keys = {n: emos.face_key(n, baked) for n in emos.all()}
+        try:
+            keys = {n: emos.face_key(n, baked) for n in emos.all()}
+        except KeyError:
+            continue  # no neutral face uploaded yet
         out.append({"id": sc["id"], "name": sc["name"], "default_emotion": sc.get("default_emotion", "neutral"),
                     "emotions": {n: f"/faces/{sc['id']}/{k}.png" for n, k in keys.items()},
                     "idle": {n: idle_url(sc["id"], k) for n, k in keys.items()}})
     return out
+
+
+@app.post("/media/patients", dependencies=[Depends(require_token)])
+async def create_patient(request: Request):
+    """Create or update a patient: {"id", "name", "voice_id"?, "default_emotion"?, "appearance"?, "emotions"?}.
+    Then upload at least a neutral face with PUT /media/patients/{id}/faces/neutral."""
+    body = await request.json()
+    pid = body.get("id", "")
+    _check_name("id", pid)
+    path = SCENARIOS / f"{pid}.json"
+    sc = json.loads(path.read_text()) if path.exists() else {}
+    sc.update({k: v for k, v in body.items() if k in ("name", "age", "occupation", "voice_id", "appearance",
+                                                       "personality", "default_emotion", "emotions")})
+    sc["id"] = pid
+    sc.setdefault("name", pid.title())
+    sc.setdefault("voice_id", "voice_485")
+    try:
+        EmotionSet.from_scenario(sc.get("emotions"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    for e in sc.get("emotions") or []:
+        _check_name("emotion", e.get("name", ""))
+    path.write_text(json.dumps(sc, indent=2))
+    renderer = False
+    if ditto.available:
+        await ditto.put_meta(pid, sc)
+        renderer = True
+    return {"patient": sc, "renderer": renderer}
+
+
+@app.put("/media/patients/{pid}/faces/{emotion}", dependencies=[Depends(require_token)])
+async def put_face(pid: str, emotion: str, request: Request, normalize_photo: bool = True):
+    """Upload a face for one emotion (body = the image). Any photo works: the face is found, straightened
+    and cropped to head-and-shoulders (set normalize_photo=false for an already framed portrait).
+    Only "neutral" is required; other emotions fall back to it (Ditto still adds the expression)."""
+    _check_name("patient id", pid)
+    _check_name("emotion", emotion)
+    if not (SCENARIOS / f"{pid}.json").exists():
+        raise HTTPException(404, f"create the patient first: POST /media/patients {{\"id\": \"{pid}\"}}")
+    data = await request.body()
+    if not data or len(data) > 15_000_000:
+        raise HTTPException(400, "send one image (max 15 MB) as the request body")
+    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise HTTPException(400, "not an image")
+    info: dict = {}
+    if normalize_photo:
+        try:
+            img, info = await asyncio.to_thread(normalize, img, 768)
+        except (NoFace, ManyFaces) as e:
+            raise HTTPException(422, str(e))
+    ok, png = cv2.imencode(".png", img)
+    dst = FACES / pid / f"{emotion}.png"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(png.tobytes())
+    renderer: str = "down (still image only; synced when it reconnects)"
+    if ditto.available:
+        try:
+            await ditto.put_face(f"{pid}/{emotion}", png.tobytes())
+            renderer = "ok"
+        except ValueError as e:
+            renderer = f"refused: {e}"
+    return {"face_url": f"/faces/{pid}/{emotion}.png", "renderer": renderer, "normalize": info}
+
+
+@app.post("/media/sync", dependencies=[Depends(require_token)])
+async def media_sync():
+    """Pull characters other teammates added to the shared renderer (also runs on every reconnect)."""
+    try:
+        return await sync_with_renderer()
+    except (ConnectionError, ValueError) as e:
+        raise HTTPException(503, str(e))
+
+
+@app.get("/media/presets")
+def media_presets():
+    return {"poses": PRESETS, "fields": ["yaw", "pitch", "roll", "gaze_x", "gaze_y"],
+            "signs": "viewer's view: +yaw head to viewer's right, +pitch chin down, +roll tilt to viewer's right, "
+                     "+gaze_x eyes to viewer's right, +gaze_y eyes up (down capped at -15)"}
 
 
 @app.post("/media/fer", dependencies=[Depends(require_token)])
@@ -145,13 +287,19 @@ def status():
     return {"video": ditto.available, "renderer": DITTO_URL_SAFE}
 
 
+async def _silence(seconds: float):
+    """Silent audio for gesture turns: the browser and Ditto treat it like speech, so video stays in sync."""
+    n = int(seconds * 24000)
+    for i in range(0, n, 4800):
+        yield np.zeros(min(4800, n - i), np.float32)
+
+
 class Session:
     def __init__(self, ws: WebSocket, pid: str):
         self.ws, self.pid = ws, pid
         sc = load_scenario(pid)
         self.voice = sc.get("voice_id", "voice_485")
         self.emos = EmotionSet.from_scenario(sc.get("emotions"))
-        self.baked = {f.stem for f in (FACES / pid).glob("*.png")}
         self.turn = -1
         self.ditto_utt = -1
         self.cancelled = False
@@ -190,6 +338,19 @@ class Session:
     async def handle(self, m: dict):
         if m["type"] == "interrupt":
             await self.interrupt()
+        elif m["type"] == "pose":
+            if self.worker is not None and not self.worker.done():
+                await ditto.pose(to_live(m.get("pose")))
+        elif m["type"] == "gesture":
+            seconds = max(0.5, min(10.0, float(m.get("seconds", 2.0))))
+            keys = to_keys(m.get("pose", "nod"), seconds)
+            turn = int(m.get("turn", self.turn + 1))
+            if turn <= self.turn:
+                turn = self.turn + 1
+            await self.interrupt(silent=True)
+            await self.start_turn(turn, m.get("emotion"), keys)
+            await self.segments.put({"silence": seconds})
+            await self.segments.put(None)
         elif m["type"] == "speak":
             segs = [x for x in m.get("segments", []) if x.get("text", "").strip()]
             turn = int(m.get("turn", self.turn + 1 if self.segments is None else self.turn))
@@ -202,21 +363,22 @@ class Session:
                 if not segs:
                     return
                 await self.interrupt(silent=True)
-                await self.start_turn(turn, segs[0].get("emotion"))
+                await self.start_turn(turn, segs[0].get("emotion"), to_keys(m.get("pose")))
             for seg in segs:
                 await self.segments.put(seg)
             if m.get("final", True):
                 await self.segments.put(None)
 
-    async def start_turn(self, turn: int, emotion: str | None):
+    async def start_turn(self, turn: int, emotion: str | None, pose: list[dict] | None = None):
         e = self.emos.resolve(emotion)
-        face = self.emos.face_key(e.name, self.baked)
+        baked = {f.stem for f in (FACES / self.pid).glob("*.png")}  # faces may be added at runtime
+        face = self.emos.face_key(e.name, baked)
         self.turn, self.cancelled = turn, False
         self.segments = asyncio.Queue()
         self.video_done = asyncio.Event()
         self.metrics = {"_t0": time.perf_counter()}
         self.ditto_utt = next(_utt_counter)
-        video = ditto.available and await ditto.begin(self.ditto_utt, f"{self.pid}/{face}", e.ditto)
+        video = ditto.available and await ditto.begin(self.ditto_utt, f"{self.pid}/{face}", e.ditto, pose)
         if not video:
             self.video_done.set()
         await self.send_json({"type": "turn_start", "turn": turn, "emotion": e.name,
@@ -229,7 +391,8 @@ class Session:
         try:
             while (seg := await self.segments.get()) is not None:
                 e = self.emos.resolve(seg.get("emotion"))
-                async for pcm in tts.stream(seg["text"], self.voice, e.voice):
+                source = _silence(seg["silence"]) if "silence" in seg else tts.stream(seg["text"], self.voice, e.voice)
+                async for pcm in source:
                     if self.cancelled:
                         return
                     if "tts_first_audio_ms" not in self.metrics:

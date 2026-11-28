@@ -8,6 +8,16 @@
 
 export type Segment = { text: string; emotion?: string }
 
+/** Head/eye pose: a preset name (see GET /media/presets), a held pose, or keyframes. Degrees, as the viewer
+ * sees it: +yaw head to viewer's right, +pitch chin down, +roll tilt to viewer's right, +gaze_x eyes to
+ * viewer's right, +gaze_y eyes up. Turning the head alone keeps the eyes on the camera; add gaze to look away. */
+export type PoseFields = { yaw?: number; pitch?: number; roll?: number; gaze_x?: number; gaze_y?: number }
+export type Pose =
+  | 'neutral' | 'look_away_left' | 'look_away_right' | 'look_down' | 'look_up' | 'avoid_eye_contact'
+  | 'tilt_left' | 'tilt_right' | 'lean_in' | 'nod' | 'shake'
+  | PoseFields
+  | (PoseFields & { t: number })[]
+
 /** Shared-server token: `?token=` in the page URL, else VITE_MEDIA_TOKEN at build time, else none. */
 export function mediaToken(): string {
   return new URLSearchParams(location.search).get('token') ?? import.meta.env.VITE_MEDIA_TOKEN ?? ''
@@ -123,12 +133,25 @@ export class PatientClient {
    * Make the patient speak. Call several times with the same `turn` and final=false to stream
    * sentences from an LLM; the face/emotion of a turn is fixed by its first segment.
    */
-  speak(segments: Segment[], opts: { turn?: number; final?: boolean } = {}) {
+  speak(segments: Segment[], opts: { turn?: number; final?: boolean; pose?: Pose } = {}) {
     const turn = opts.turn ?? ++this.turnSeq
     this.turnSeq = Math.max(this.turnSeq, turn)
     if (!this.cur || this.cur.turn !== turn) this.resetTurn(turn)
-    this.send({ type: 'speak', turn, segments, final: opts.final ?? true })
+    this.send({ type: 'speak', turn, segments, final: opts.final ?? true, ...(opts.pose ? { pose: opts.pose } : {}) })
     return turn
+  }
+
+  /** Silent head/eye movement (nod, look away, ...) rendered live, e.g. while the student is talking. */
+  gesture(pose: Pose, opts: { seconds?: number; emotion?: string } = {}) {
+    const turn = ++this.turnSeq
+    this.resetTurn(turn)
+    this.send({ type: 'gesture', turn, pose, seconds: opts.seconds ?? 2, emotion: opts.emotion })
+    return turn
+  }
+
+  /** Change head/eyes during the current turn (affects frames not rendered yet). Held presets or a pose. */
+  setPose(pose: Exclude<Pose, unknown[]>) {
+    this.send({ type: 'pose', pose })
   }
 
   interrupt() {

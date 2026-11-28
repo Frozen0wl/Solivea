@@ -32,7 +32,7 @@ Everyone else:
 3. Try the patient at http://localhost:8100. For the app, add the proxy entries from
    [pipeline/README.md](pipeline/README.md#use-it-from-the-app-frontend) to `frontend/vite.config.js`.
 
-Without `DITTO_URL` everything works except the live face (still image instead). Several people can be connected
+Add more patients from one photo (`POST /media/patients` + `PUT /media/patients/{id}/faces/neutral`, or the demo page's "+ add character"). Characters are shared through the renderer. Control head and eyes with `speak(..., { pose })`, `gesture('nod')` and `setPose(...)`. Without `DITTO_URL` everything works except the live face (still image instead). Several people can be connected
 at once; the latest speaker gets the face. Details: [pipeline/README.md](pipeline/README.md#run-it).
 
 
