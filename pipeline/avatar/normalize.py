@@ -67,7 +67,12 @@ def detect(rgb: np.ndarray, model: Path = MODEL):
     return merged
 
 
-def normalize(img_bgr: np.ndarray, size: int = 768, model: Path = MODEL) -> tuple[np.ndarray, dict]:
+def normalize(img_bgr: np.ndarray, size: int = 768, model: Path = MODEL, A: np.ndarray | None = None
+              ) -> tuple[np.ndarray, dict]:
+    """Frame one photo. Pass `A` (from a previous call's info["A"]) to apply the exact same crop to another
+    image of the same shot, e.g. the other expressions of a patient, so framing doesn't jump between them."""
+    if A is not None:
+        return _warp(img_bgr, np.asarray(A, np.float64), size), {"A": np.asarray(A).tolist(), "reused": True}
     rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
     faces = detect(rgb, model)
     if not faces:
@@ -88,6 +93,17 @@ def normalize(img_bgr: np.ndarray, size: int = 768, model: Path = MODEL) -> tupl
     M = np.vstack([M, [0, 0, 1]])
     T = np.array([[s, 0, size / 2 - s * cx], [0, s, CENTER_Y * size - s * cy], [0, 0, 1]])
     A = (T @ M)[:2]
+    out, filled = _warp(img_bgr, A, size, with_fill=True)
+    info = {"faces": len(faces), "roll_deg": round(float(angle), 1), "scale": round(s, 3),
+            "filled_frac": round(filled, 3), "source_face_px": round(f["height"]), "A": A.tolist()}
+    if filled > 0.3:
+        info["warning"] = "tight crop: much of the frame was invented; use --restyle"
+    if f["height"] < 80:
+        info["warning"] = "face is small in the source; result will be soft"
+    return out, info
+
+
+def _warp(img_bgr: np.ndarray, A: np.ndarray, size: int, with_fill: bool = False):
     # invented pixels get the photo's own border colour (not replicated streaks), softly blended;
     # --restyle in gen_portraits.py then paints plausible shoulders/background into them
     edge = np.concatenate([img_bgr[0], img_bgr[-1], img_bgr[:, 0], img_bgr[:, -1]])
@@ -100,27 +116,33 @@ def normalize(img_bgr: np.ndarray, size: int = 768, model: Path = MODEL) -> tupl
     if filled > 0:
         alpha = cv2.GaussianBlur(cv2.erode((mask > 0).astype(np.float32), np.ones((9, 9))), (0, 0), 8)[..., None]
         out = (out * alpha + np.array(bg, np.float32) * (1 - alpha)).astype(np.uint8)
-    info = {"faces": len(faces), "roll_deg": round(float(angle), 1), "scale": round(s, 3),
-            "filled_frac": round(filled, 3), "source_face_px": round(f["height"])}
-    if filled > 0.3:
-        info["warning"] = "tight crop: much of the frame was invented; use --restyle"
-    if f["height"] < 80:
-        info["warning"] = "face is small in the source; result will be soft"
-    return out, info
+    return (out, filled) if with_fill else out
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("src")
-    ap.add_argument("dst")
+    ap = argparse.ArgumentParser(description="frame one photo, or a patient's whole face set with one shared crop")
+    ap.add_argument("src", help="image, or a directory of <emotion>.png (uses neutral.png's crop for all)")
+    ap.add_argument("dst", help="output image, or output directory")
     ap.add_argument("--size", type=int, default=768)
     a = ap.parse_args()
+    src = Path(a.src)
+    if src.is_dir():
+        dst = Path(a.dst)
+        dst.mkdir(parents=True, exist_ok=True)
+        ref = src / "neutral.png"
+        _, info = normalize(cv2.imread(str(ref)), a.size)
+        print("crop from neutral.png:", {k: v for k, v in info.items() if k != "A"})
+        for f in sorted(src.glob("*.png")):
+            out, _ = normalize(cv2.imread(str(f)), a.size, A=np.array(info["A"]))
+            cv2.imwrite(str(dst / f.name), out)
+            print("  ", f.name)
+        return
     img = cv2.imread(a.src)
     if img is None:
         raise SystemExit(f"cannot read {a.src}")
     out, info = normalize(img, a.size)
     cv2.imwrite(a.dst, out)
-    print(info)
+    print({k: v for k, v in info.items() if k != "A"})
 
 
 if __name__ == "__main__":

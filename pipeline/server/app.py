@@ -249,7 +249,8 @@ async def put_face(pid: str, emotion: str, request: Request, normalize_photo: bo
             renderer = "ok"
         except ValueError as e:
             renderer = f"refused: {e}"
-    return {"face_url": f"/faces/{pid}/{emotion}.png", "renderer": renderer, "normalize": info}
+    return {"face_url": f"/faces/{pid}/{emotion}.png", "renderer": renderer,
+            "normalize": {k: v for k, v in info.items() if k != "A"}}
 
 
 @app.post("/media/sync", dependencies=[Depends(require_token)])

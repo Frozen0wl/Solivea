@@ -29,6 +29,17 @@ pip install -q "onnxruntime-gpu==1.23.2" "cuda-python>=12.9,<13" "cuda-bindings>
   librosa tqdm filetype imageio imageio-ffmpeg opencv_python_headless scikit-image cython \
   colored einops mediapipe numpy websockets
 
+# Face restoration (GFPGAN v1.4, Apache-2.0) for sharper frames; enable with: echo 0.5 > $R/.ditto_restore
+pip install -q "basicsr==1.4.2" "facexlib==0.3.0" "gfpgan==1.3.8"
+SP=$(python -c "import site;print(site.getsitepackages()[0])")
+# basicsr imports torchvision.transforms.functional_tensor, which new torchvision removed: shim it
+[ -f "$SP/torchvision/transforms/functional_tensor.py" ] || \
+  echo "from torchvision.transforms.functional import rgb_to_grayscale  # shim for basicsr" > "$SP/torchvision/transforms/functional_tensor.py"
+mkdir -p models/gfpgan
+[ -s models/gfpgan/GFPGANv1.4.pth ] || curl -sL -o models/gfpgan/GFPGANv1.4.pth \
+  https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.4.pth
+[ -s .ditto_steps ] || echo 6 > .ditto_steps      # motion-model steps: 6 measured as good as 10 for lip-sync, faster
+
 python - <<'EOF'
 import torch, onnxruntime as ort
 ort.preload_dlls()

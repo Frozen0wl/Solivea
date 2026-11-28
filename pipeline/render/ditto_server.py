@@ -58,7 +58,8 @@ SR = 16000
 CHUNK = (3, 5, 2)                       # Ditto online chunking (frames of 40 ms)
 SPLIT = int(sum(CHUNK) * 0.04 * SR) + 80  # 6480 samples per hubert window
 HOP = CHUNK[1] * 640                     # 3200 samples = 5 frames
-ONLINE_KW = dict(online_mode=True, overlap_v2=70, sampling_timesteps=10)
+# DITTO_STEPS: diffusion steps of the motion model per chunk (10 = upstream online default; fewer = faster)
+ONLINE_KW = dict(online_mode=True, overlap_v2=70, sampling_timesteps=int(os.environ.get("DITTO_STEPS", "10")))
 
 
 class _NullWriter:
@@ -168,13 +169,93 @@ def sharpen(img: np.ndarray, amount: float, sigma: float = 1.2) -> np.ndarray:
     return cv2.addWeighted(img, 1 + amount, cv2.GaussianBlur(img, (0, 0), sigma), -amount, 0)
 
 
+class FaceRestorer:
+    """GFPGAN v1.4 (Apache-2.0) on each output frame: re-synthesizes eye/skin/hair detail that Ditto's 512 px
+    decoder loses. Uses GFPGAN's network + facexlib alignment, but a fast paste-back (inverse warp + feathered
+    mask) instead of the library's (~90 ms -> ~17 ms per frame on a 5090). `weight` < 1 keeps more of Ditto's
+    own face (restoration smooths expression wrinkles at full strength)."""
+
+    MODEL = Path(os.environ.get("GFPGAN_MODEL", "/var/tmp/toyi_solivea/models/gfpgan/GFPGANv1.4.pth"))
+
+    def __init__(self, weight: float):
+        import torch
+        from gfpgan import GFPGANer
+        self.torch, self.weight = torch, weight
+        cwd = os.getcwd()
+        os.chdir(self.MODEL.parent)  # facexlib downloads its detector weights relative to cwd
+        try:
+            g = GFPGANer(model_path=str(self.MODEL), upscale=1, arch="clean", channel_multiplier=2, bg_upsampler=None)
+        finally:
+            os.chdir(cwd)
+        # fp16 collapses GFPGAN's output (measured: flat brown face); bf16 keeps the range and is ~1.6x faster
+        # than fp32. Self-test at startup and fall back to fp32 if the output range collapses.
+        self.dtype = torch.bfloat16
+        self.net = g.gfpgan.to(self.dtype).eval()
+        with torch.no_grad():
+            probe = torch.linspace(-1, 1, 512 * 512 * 3, device="cuda").reshape(1, 3, 512, 512)
+            yp = self.net(probe.to(self.dtype), return_rgb=False, weight=0.5, randomize_noise=False)[0].float()
+        if not torch.isfinite(yp).all() or float(yp.max() - yp.min()) < 1.0:
+            print("[ditto] GFPGAN bf16 self-test failed, using fp32", flush=True)
+            self.dtype = torch.float32
+            self.net = self.net.float()
+        self.helper = g.face_helper
+        self.template = np.asarray(self.helper.face_template, np.float32)  # FFHQ 5-point template at 512 px
+        self.det_lock, self.net_lock = threading.Lock(), threading.Lock()
+        self.lm, self.lm_idx = None, -10
+        self.rejected = 0
+        m = np.zeros((512, 512), np.float32)
+        m[24:-24, 24:-24] = 1
+        self.mask = cv2.GaussianBlur(m, (0, 0), 14)  # feathered edge in aligned-face space
+
+    DETECT_EVERY = 3  # frames; the head moves little in 120 ms, landmarks are reused in between
+
+    def reset(self):
+        """New utterance: forget cached landmarks."""
+        with self.det_lock:
+            self.lm, self.lm_idx = None, -10
+
+    def __call__(self, bgr: np.ndarray, idx: int) -> np.ndarray:
+        h = self.helper
+        with self.det_lock:  # facexlib helper keeps state: one detection at a time
+            if self.lm is None or abs(idx - self.lm_idx) >= self.DETECT_EVERY:
+                h.clean_all()
+                h.read_image(bgr)
+                if h.get_face_landmarks_5(only_center_face=True, eye_dist_threshold=5) > 0:
+                    self.lm, self.lm_idx = h.all_landmarks_5[0].copy(), idx
+            lm = self.lm
+        if lm is None:
+            return bgr
+        M = cv2.estimateAffinePartial2D(lm, self.template, method=cv2.LMEDS)[0]
+        face = cv2.warpAffine(bgr, M, (512, 512), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+        t = self.torch
+        x = t.from_numpy(face[..., ::-1].copy()).permute(2, 0, 1).to("cuda", t.float32).div(127.5).sub(1)[None]
+        with self.net_lock, t.no_grad():
+            y = self.net(x.to(self.dtype), return_rgb=False, weight=self.weight, randomize_noise=False)[0]  # no noise -> no flicker
+            out = ((y[0].float().clamp(-1, 1) + 1) * 127.5).permute(1, 2, 0).byte().cpu().numpy()[..., ::-1]
+        # guard: never ship a broken restoration (e.g. numeric collapse): fall back to Ditto's own frame
+        if float(np.abs(out.astype(np.int16) - face.astype(np.int16)).mean()) > 20:
+            self.rejected += 1
+            return bgr
+        inv = cv2.invertAffineTransform(M)
+        H, W = bgr.shape[:2]
+        face_back = cv2.warpAffine(out, inv, (W, H), flags=cv2.INTER_LINEAR)
+        a = cv2.warpAffine(self.mask, inv, (W, H), flags=cv2.INTER_LINEAR)[..., None]
+        return (face_back * a + bgr * (1 - a)).astype(np.uint8)
+
+
 class Renderer:
-    def __init__(self, out_size: int, jpeg_q: int, sharpen_base: float = 0.6, sharpen_per_deg: float = 0.017):
+    def __init__(self, out_size: int, jpeg_q: int, sharpen_base: float = 0.6, sharpen_per_deg: float = 0.017,
+                 restore: float = 0.0):
         t = time.perf_counter()
         self.sdk = spo.StreamSDK("./checkpoints/ditto_cfg/v0.4_hubert_cfg_pytorch.pkl",
                                  "./checkpoints/ditto_pytorch")
         self.out_size, self.jpeg_q = out_size, jpeg_q
         self.sharpen_base, self.sharpen_per_deg = sharpen_base, sharpen_per_deg
+        self.restorer = FaceRestorer(restore) if restore > 0 else None
+        self.post = concurrent.futures.ThreadPoolExecutor(2)  # restore/sharpen/encode off Ditto's writer thread
+        self.post_futs: list = []
+        if self.restorer:
+            print(f"[ditto] face restoration on (GFPGAN v1.4, weight {restore})", flush=True)
         # cache avatar registration per face image: setup() then costs ~ms instead of re-detecting
         reg = self.sdk.avatar_registrar
         cache: dict = {}
@@ -272,17 +353,29 @@ class Renderer:
         self.sdk._get_ctrl_info = self.pose
         self.frame_idx = 0
 
-        def on_frame(rgb):
+        if self.restorer is not None:
+            self.restorer.reset()
+        self.post_futs = []
+
+        def finish(rgb, idx, turned):
             h, w = rgb.shape[:2]
             if max(h, w) != self.out_size:
                 s = self.out_size / max(h, w)
                 rgb = cv2.resize(rgb, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
+            bgr = np.ascontiguousarray(rgb[..., ::-1])
+            if self.restorer is not None:
+                bgr = self.restorer(bgr, idx)
             if self.sharpen_base > 0:
-                turned = self.pose.turn.get(self.frame_idx, 0.0)
-                rgb = sharpen(rgb, min(1.3, self.sharpen_base + self.sharpen_per_deg * turned))
-            ok, buf = cv2.imencode(".jpg", rgb[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_q])
-            on_jpeg(self.frame_idx, buf.tobytes())
+                # with restoration the detail is already back: only a light, angle-scaled touch
+                base = self.sharpen_base * (0.35 if self.restorer else 1.0)
+                bgr = sharpen(bgr, min(1.3, base + self.sharpen_per_deg * turned * (0.5 if self.restorer else 1.0)))
+            ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_q])
+            on_jpeg(idx, buf.tobytes())  # may arrive slightly out of order; clients place frames by index
+
+        def on_frame(rgb):
+            idx = self.frame_idx
             self.frame_idx += 1
+            self.post_futs.append(self.post.submit(finish, rgb, idx, self.pose.turn.get(idx, 0.0)))
 
         self.sdk.writer = FrameSink(on_frame)
         self.buf = np.zeros(CHUNK[0] * 640, dtype=np.float32)  # same lead-in pad as inference.py
@@ -308,6 +401,7 @@ class Renderer:
             self.sdk.run_chunk(np.pad(c, (0, SPLIT - len(c))), CHUNK)
             self.pos += HOP
         self.sdk.close()
+        concurrent.futures.wait(self.post_futs)  # all frames encoded and handed out before "done"
         self.active = False
 
     def hard_stop(self):
@@ -368,7 +462,7 @@ async def serve(r: Renderer, host: str, port: int, token: str = ""):
                 st["first"] = (time.perf_counter() - st["t0"]) * 1000
                 print(f"[ditto] utt {utt} first frame {st['first']:.0f}ms after start, "
                       f"{st['fed'] / 16000:.2f}s audio received by then", flush=True)
-            st["frames"] = i + 1
+            st["frames"] = max(st["frames"], i + 1)
             await send(st["owner"], HEADER.pack(utt, i, time.time() * 1000) + jpg)
 
     async def finish(ws, tok, utt):
@@ -465,9 +559,11 @@ def main():
     ap.add_argument("--size", type=int, default=512)
     ap.add_argument("--jpeg-q", type=int, default=92)
     ap.add_argument("--sharpen", type=float, default=0.6, help="unsharp amount at rest (0 = off); grows with head turn")
+    ap.add_argument("--restore", type=float, default=float(os.environ.get("DITTO_RESTORE", "0")),
+                    help="GFPGAN face restoration weight 0..1 (0 = off; needs gfpgan, see ops/setup_render_box.sh)")
     a = ap.parse_args()
     token = os.environ.get("DITTO_TOKEN", "")  # set by render/serve_public.sh; required when exposed
-    r = Renderer(a.size, a.jpeg_q, sharpen_base=a.sharpen)
+    r = Renderer(a.size, a.jpeg_q, sharpen_base=a.sharpen, restore=a.restore)
     r.warm()
     asyncio.run(serve(r, a.host, a.port, token))
 

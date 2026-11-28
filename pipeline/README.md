@@ -101,8 +101,9 @@ cd pipeline && .venv/bin/uvicorn server.app:app --port 8100
 # headless check: .venv/bin/python -m server.smoke
 ```
 
-Box owner, lowest-latency variant: skip the public URL, run `pipeline/ops/tunnel.sh nc-9-3-3 &` and set
-`DITTO_URL=ws://127.0.0.1:8765/?token=<token>`. The token is needed here too once `serve_public.sh` has created one.
+Box owner alternative: run `pipeline/ops/tunnel.sh nc-9-3-3 &` and set `DITTO_URL=ws://127.0.0.1:8765/?token=<token>`.
+The token is needed here too once `serve_public.sh` has created one. In testing, the SSH hop through halle carried
+fewer frames per second than the Cloudflare URL, so the public URL is the better default.
 
 Measured with the renderer over the public tunnel: first frame 0.8-1.1 s after speak(), about the same as the SSH
 tunnel. Change `/var/tmp/toyi_solivea` (`R=` in the setup scripts, paths in `restart_ditto.sh`, `serve_public.sh`,
@@ -263,6 +264,30 @@ p.client.setPose('tilt_right')  /  p.client.setPose({ yaw: 10, roll: -6 })   // 
   Tune with `ditto_server.py --sharpen` (0 = off) and `--jpeg-q`.
 - Presets keep head angles moderate (yaw 18°, pitch 11°, roll 11°) and let the eyes carry the rest of the
   look. Past ~25° yaw, the far side of the face starts to look painted-on even when sharpened.
+- **Face restoration (on by default on the box):** GFPGAN v1.4 (Apache-2.0) re-synthesizes eye, skin and hair
+  detail on every frame, after Ditto. Higher-resolution source photos alone don't help the face, because Ditto
+  always renders the face region through a 512 px decoder (about 220 px of face height); this is the "upscale"
+  step.
+  - **Blend weight 0.5:** at full strength it smooths expression wrinkles (an anxious forehead goes flat), so
+    half keeps the emotion readable.
+  - **Settings live in files on the box:** `$R/.ditto_restore` (0 = off) and `$R/.ditto_steps` (motion-model
+    diffusion steps, 6). Both are read by `restart_ditto.sh`.
+  - **Speed:** about 17 ms per frame. It's GFPGAN's network in bfloat16, with landmarks detected every 3rd
+    frame and a fast paste-back, on 2 worker threads. fp16 makes GFPGAN output a flat brown face, so the
+    renderer self-tests at startup and falls back to fp32. A per-frame guard also sends Ditto's own frame if
+    a restoration looks broken.
+  - **Measured on the 5090 (in-process):**
+
+    | | fps |
+    |---|---|
+    | restoration off, 10 steps | 39 |
+    | restoration on, 10 steps | 27 |
+    | restoration on, 6 steps | 30 |
+
+    Lip-sync at 6 steps: mouth-opening vs. loudness correlation 0.63, against 0.61 at 10 steps.
+  - Through the public tunnel: first frame ~0.55 s, smooth playback.
+  - The SSH tunnel via halle topped out at ~27 fps of frames in one test; the Cloudflare URL delivered 40, so
+    prefer the public `DITTO_URL` even on the box owner's laptop.
 
 ## New patient (offline, best quality)
 
