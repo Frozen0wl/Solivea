@@ -394,6 +394,19 @@ def list_cases(device: str | None = None):
     return out
 
 
+PLANNED = Path(__file__).parent / "cases_planned.json"
+
+
+# Must stay above /api/cases/{case_id}, or "planned" is taken as a case id.
+@router.get("/api/cases/planned")
+def planned_cases():
+    """Cases from the source material that aren't built yet (shown as "coming soon" in Practice)."""
+    if not PLANNED.exists():
+        return {"ready_alternative": None, "cases": []}
+    d = json.loads(PLANNED.read_text())
+    return {"ready_alternative": d.get("ready_alternative"), "cases": d.get("cases", [])}
+
+
 @router.get("/api/cases/{case_id}")
 def get_case(case_id: str):
     try:

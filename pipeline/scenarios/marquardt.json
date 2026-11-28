@@ -12,5 +12,10 @@
     }
   ],
   "id": "marquardt",
-  "voice_id": "voice_485"
+  "voice_id": "voice_485",
+  "voice": {
+    "provider": "elevenlabs",
+    "id": "iP95p4xoKVk53GoZ742B",
+    "model": "eleven_v3"
+  }
 }

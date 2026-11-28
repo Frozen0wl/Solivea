@@ -3,8 +3,8 @@
  * Also the entry to the case creator.
  */
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, BadgeCheck, Plus, Sparkles, Stethoscope, Trash2, UserRound } from 'lucide-react'
-import { deleteCase, listCases } from '../lib/cases.js'
+import { ArrowLeft, ArrowRight, BadgeCheck, Clock3, Plus, Sparkles, Stethoscope, Trash2, UserRound, X } from 'lucide-react'
+import { deleteCase, listCases, listPlanned } from '../lib/cases.js'
 
 const LEVELS = ['easy', 'medium', 'hard']
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '')
@@ -59,8 +59,67 @@ function CaseCard({ c, onStart, onDelete }) {
   )
 }
 
+// Built-in cases in a fixed order (the demo case first); the rest follow alphabetically.
+const BUILTIN_ORDER = ['reckmann', 'marquardt']
+const order = (c) => (c.builtin ? (BUILTIN_ORDER.indexOf(c.id) + 1 || 50) : 100)
+
+function PlannedCard({ p, onOpen }) {
+  return (
+    <button className="case-card planned" onClick={() => onOpen(p)}>
+      <div className="case-face empty">
+        <UserRound size={30} />
+      </div>
+      <div className="case-body">
+        <div className="case-tags">
+          <span className="tag soon">
+            <Clock3 size={12} /> Coming soon
+          </span>
+        </div>
+        <h3>{p.title}</h3>
+        <p className="case-door">
+          {p.name}, {p.age}
+        </p>
+        <p className="case-dx">{p.door_note}</p>
+      </div>
+    </button>
+  )
+}
+
+function NotBuilt({ p, alt, onTryAlt, onClose }) {
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal small" role="dialog" aria-modal="true" aria-labelledby="nb-title">
+        <button className="icon-btn modal-close" onClick={onClose} aria-label="Close">
+          <X size={18} />
+        </button>
+        <h2 id="nb-title">This scenario isn't fully built yet</h2>
+        <p className="modal-sub nb-sub">
+          {p.name}, {p.age}: “{p.title}” is planned. Until it's ready, you can practise with a case that is.
+        </p>
+        <div className="modal-actions">
+          <button className="ghost-btn" onClick={onClose}>
+            Close
+          </button>
+          {alt && (
+            <button className="primary-btn" onClick={() => onTryAlt(alt)}>
+              Try {alt.title} <ArrowRight size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Practice({ onBack, onStart, onCreate }) {
   const [cases, setCases] = useState(null)
+  const [planned, setPlanned] = useState({ cases: [], ready_alternative: null })
+  const [notBuilt, setNotBuilt] = useState(null)
   const [error, setError] = useState('')
 
   const load = () =>
@@ -73,7 +132,13 @@ export default function Practice({ onBack, onStart, onCreate }) {
 
   useEffect(() => {
     load()
+    listPlanned()
+      .then(setPlanned)
+      .catch(() => {})
   }, [])
+
+  const sorted = cases ? [...cases].sort((a, b) => order(a) - order(b)) : null
+  const alt = cases?.find((c) => c.id === planned.ready_alternative) || null
 
   const remove = async (c) => {
     if (!window.confirm(`Delete “${c.title}”? This can't be undone.`)) return
@@ -115,10 +180,35 @@ export default function Practice({ onBack, onStart, onCreate }) {
           </p>
         </button>
         {cases === null && <p className="empty">Loading patients…</p>}
-        {cases?.map((c) => (
+        {sorted?.map((c) => (
           <CaseCard key={c.id} c={c} onStart={onStart} onDelete={remove} />
         ))}
       </div>
+
+      {planned.cases.length > 0 && (
+        <>
+          <h2 className="planned-head">
+            Coming soon <span>{planned.cases.length} more cases from the exam material</span>
+          </h2>
+          <div className="case-grid planned-grid">
+            {planned.cases.map((p) => (
+              <PlannedCard key={p.id} p={p} onOpen={setNotBuilt} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {notBuilt && (
+        <NotBuilt
+          p={notBuilt}
+          alt={alt}
+          onClose={() => setNotBuilt(null)}
+          onTryAlt={(c) => {
+            setNotBuilt(null)
+            onStart(c, 'medium')
+          }}
+        />
+      )}
     </div>
   )
 }

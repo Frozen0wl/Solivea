@@ -27,6 +27,8 @@ export const device = () => getDeviceId()
 
 export const listCases = () => fetch(`/api/cases?device=${encodeURIComponent(device())}`).then(json)
 
+export const listPlanned = () => fetch('/api/cases/planned').then(json)
+
 export const getCase = (id) => fetch(`/api/cases/${id}?device=${encodeURIComponent(device())}`).then(json)
 
 export const deleteCase = (id) =>
