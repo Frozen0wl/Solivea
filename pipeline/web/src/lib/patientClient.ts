@@ -8,6 +8,11 @@
 
 export type Segment = { text: string; emotion?: string }
 
+/** Shared-server token: `?token=` in the page URL, else VITE_MEDIA_TOKEN at build time, else none. */
+export function mediaToken(): string {
+  return new URLSearchParams(location.search).get('token') ?? import.meta.env.VITE_MEDIA_TOKEN ?? ''
+}
+
 export type TurnMetrics = {
   tts_first_audio_ms?: number
   first_frame_ms?: number
@@ -86,9 +91,14 @@ export class PatientClient {
       this.connected = true
       this.emitStatus()
     }
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       this.connected = false
       this.emitStatus()
+      if (ev.code === 4401 || ev.code === 4404) {
+        // wrong/missing token or unknown patient: retrying won't help
+        this.handlers.error?.(ev.reason || `rejected (${ev.code})`)
+        return
+      }
       if (!this.closed) setTimeout(() => this.connect(), 1500)
     }
     ws.onmessage = (ev) => (typeof ev.data === 'string' ? this.onJson(JSON.parse(ev.data)) : this.onBinary(ev.data))

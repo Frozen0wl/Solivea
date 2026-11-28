@@ -53,8 +53,14 @@ Mistral `voxtral-mini-tts-3-0` for the voice, MediaPipe Face Landmarker for the 
 
 ## Run it
 
-Needs: `.env` in the repo root with `MISTRAL_API_KEY`; SSH access to the TUM lab machines through `halle`
-(`ssh nc-9-3-3` must work). Pick a free 5090 first: `nvidia-smi` on `nc-9-*`.
+**Who needs what.** Only the *host*, the one machine that runs the live face, needs the GPU: a TUM lab 5090,
+reached with that person's lab login via `halle`. The host shares the media server through a Cloudflare tunnel
+(see "Share it with the team"), and everyone else just uses the link. A teammate can also run the media server
+on their own laptop with only a `MISTRAL_API_KEY`: voice, still/idle images and webcam emotion work, without the
+live face.
+
+Host setup: `.env` in the repo root with `MISTRAL_API_KEY`, and `ssh nc-9-3-3` working. Pick a free 5090 first
+with `nvidia-smi` on the `nc-9-*` machines.
 
 ```bash
 # 0. once per machine
@@ -73,20 +79,72 @@ cd pipeline && .venv/bin/uvicorn server.app:app --port 8100
 # headless check: .venv/bin/python -m server.smoke
 ```
 
+## Share it with the team (Cloudflare tunnel)
+
+On the host, with the renderer tunnel from step 2 running, run this instead of plain uvicorn:
+
+```bash
+pipeline/ops/share.sh       # needs cloudflared on PATH (single binary, no Cloudflare account)
+```
+
+Install cloudflared once: download `cloudflared-linux-amd64` from https://github.com/cloudflare/cloudflared/releases,
+`chmod +x` it, and put it on your PATH as `cloudflared`. On macOS: `brew install cloudflared`.
+
+It prints:
+- a demo link `https://<random>.trycloudflare.com/?token=…`
+- the base URL and the token, for frontend dev
+
+The token is required for the WebSocket and the `/media` API. Every turn costs Mistral credits and the renderer
+is single-tenant. The token lives in `pipeline/.media_token` (git-ignored); delete that file to revoke it.
+
+- The trycloudflare hostname changes on every start; re-send the link after a restart. For a fixed hostname,
+  set up a named tunnel on a Cloudflare account with a domain.
+- Measured through the tunnel: voice starts ~1.2-1.4 s after speak() (about 0.3 s more than local).
+- **One live face at a time:** if two people speak at once, the later turn takes the renderer and the earlier
+  one finishes voice-only.
+
 Without the lab box everything still runs; the page shows "renderer down" and the patient talks with a still image.
 Change `/var/tmp/toyi_solivea` (`R=` in the setup scripts, paths in `restart_ditto.sh`/`ditto_server.py`) if you
 set up a box under your own user.
 
 ## Use it from the app (`frontend/`)
 
-Media server endpoints: `GET /media/patients`, `GET /media/status`, `WS /ws/patient?patient=<id>`, static `/faces`, `/idle`.
-Add to `frontend/vite.config.js` next to the `/api` proxy (the app backend stays on :8000):
+Media server endpoints:
+- `GET /media/patients` and `GET /media/status`
+- `WS /ws/patient?patient=<id>&token=<token>`
+- static `/faces` and `/idle`
+
+The `token` is only needed when the server runs with `MEDIA_TOKEN`, as `share.sh` does.
+
+Proxy them in `frontend/vite.config.js`. The app backend stays on :8000; the media server is either local or
+the host's shared URL:
 
 ```js
-'/media': 'http://localhost:8100',
-'/faces': 'http://localhost:8100',
-'/idle': 'http://localhost:8100',
-'/ws': { target: 'ws://localhost:8100', ws: true },
+import { defineConfig, loadEnv } from 'vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig(({ mode }) => {
+  const media = loadEnv(mode, process.cwd(), '').MEDIA_URL || 'http://localhost:8100'
+  const http = { target: media, changeOrigin: true }
+  return {
+    plugins: [react()],
+    server: {
+      port: 5173,
+      proxy: {
+        '/api': 'http://localhost:8000',
+        '/media': http, '/faces': http, '/idle': http,
+        '/ws': { target: media.replace(/^http/, 'ws'), ws: true, changeOrigin: true },
+      },
+    },
+  }
+})
+```
+
+`frontend/.env.local` (git-ignored; values printed by `share.sh`):
+
+```
+MEDIA_URL=https://<random>.trycloudflare.com
+VITE_MEDIA_TOKEN=<token>
 ```
 
 `web/src/lib/patientClient.ts` and `studentEmotion.ts` have no React dependency and Vite compiles `.ts` inside a JS
@@ -104,11 +162,17 @@ p.client.interrupt()                          // student barged in
 <StudentEmotionPanel enabled onChange={(r) => /* r.state, r.eyeContact -> LLM context / feedback */} />
 ```
 
+- Plug-in point in the app: `frontend/src/screens/TalkScreen.jsx` currently voices replies with the browser's
+  `speechSynthesis` in its local `speak(text, { onStart, onEnd })`. Replace that with `client.speak(...)`, and drive
+  `onStart`/`onEnd` from the client's `speaking` event. The patient reply then needs an emotion, for example from the
+  backend's `/turn` response.
 - The turn's face and Ditto emotion come from its first segment. Later segments only change the voice tag.
 - Late segments for an interrupted or finished turn are dropped.
 - Emotion names: the ground set plus the scenario's extras. Unknown names fall back to `neutral`.
 - Student emotion needs ~2.5 s of a resting face to calibrate (state `calibrating`), then lags ~2 s by design (smoothing + debounce).
 - `recalibrate()` resets it after the student moves or the lighting changes.
+- `PatientClient` takes the token from `?token=` in the page URL or from `VITE_MEDIA_TOKEN`.
+- A rejected token is reported through the `error` event, and the client stops retrying.
 - "sad" is not offered for the student: MediaPipe's brow/frown blendshapes barely move even on clearly sad faces.
 
 ## New patient
@@ -130,6 +194,7 @@ Then:
 ## Known limits
 
 - The renderer serves one client at a time. Stop the media server before `bake_idle.py` / `eval_render.py` / `test_client.py`.
+- Live video depends on the host's laptop: it holds both the renderer tunnel and the share tunnel.
 - The lab boxes are shared student PCs, reachable only via `halle`. Check `nvidia-smi` before using one, and stop your renderer when done (it holds ~7 GB of GPU memory).
 - There is no hosted backup: Simli needs ~4 h per face build and the free plan has none left. If the lab box is unavailable, the fallback is voice plus still image.
 - Webcam thresholds were checked on test faces fed as a fake camera, not on a real webcam yet. Expect to tune `rawScores()` in `studentEmotion.ts` on the demo laptop.

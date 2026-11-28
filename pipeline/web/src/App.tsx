@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { PatientAvatar, usePatient, type PatientInfo } from './components/PatientAvatar'
 import { StudentEmotionPanel } from './components/StudentEmotionPanel'
 import type { StudentReading } from './lib/studentEmotion'
+import { mediaToken } from './lib/patientClient'
 
 const SAMPLES: [string, string][] = [
   ['anxious', "Honestly, it's probably nothing. It's this burning in my chest, since last night."],
@@ -26,7 +27,7 @@ export default function App() {
   const [log, setLog] = useState<string[]>([])
 
   useEffect(() => {
-    fetch('/media/patients').then((r) => r.json()).then((ps: PatientInfo[]) => {
+    fetch(`/media/patients?token=${encodeURIComponent(mediaToken())}`).then((r) => r.json()).then((ps: PatientInfo[]) => {
       setPatients(ps)
       const me = ps.find((x) => x.id === pid)
       if (me) { p.setFaceUrl(me.emotions[me.default_emotion]); p.setIdleUrl(me.idle?.[me.default_emotion] ?? null) }

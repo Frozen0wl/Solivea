@@ -3,7 +3,7 @@
   speak(text segments, emotion) -> Voxtral TTS stream -> browser (audio, immediately)
                                                      +-> Ditto renderer (via SSH tunnel) -> browser (frames)
 
-Browser WebSocket /ws/patient?patient=mark
+Browser WebSocket /ws/patient?patient=mark[&token=...]   (token required when MEDIA_TOKEN is set)
   in  (JSON)  {"type": "speak", "turn": 3, "segments": [{"text": "...", "emotion": "anxious"}], "final": true}
               several "speak" messages may share a turn (sentence streaming from an LLM); the turn's face
               and emotion are fixed by its first segment, later segments only change the voice tag.
@@ -24,13 +24,14 @@ import asyncio
 import json
 import logging
 import os
+import secrets
 import struct
 import sys
 import time
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -49,6 +50,9 @@ FACES = ROOT / "assets" / "faces"
 IDLE = ROOT / "assets" / "idle"
 SCENARIOS = ROOT / "scenarios"
 DITTO_URL = os.environ.get("DITTO_URL", "ws://127.0.0.1:8765")
+# Set when the server is shared publicly (ops/share.sh): every TTS turn costs API credits and the
+# renderer is single-tenant, so the WebSocket and /media API then require ?token= (or X-Media-Token).
+MEDIA_TOKEN = os.environ.get("MEDIA_TOKEN", "")
 AUDIO, FRAME = b"\x01", b"\x02"
 FRAME_HDR = struct.Struct("<II")
 
@@ -67,6 +71,15 @@ tts = VoxtralTTS()
 ditto = DittoLink(DITTO_URL)
 sessions: set["Session"] = set()
 _utt_counter = iter(range(1, 1 << 31))  # renderer utterance ids: unique across sessions and reconnects
+
+
+def _token_ok(given: str | None) -> bool:
+    return not MEDIA_TOKEN or (given is not None and secrets.compare_digest(given, MEDIA_TOKEN))
+
+
+def require_token(request: Request):
+    if not _token_ok(request.query_params.get("token") or request.headers.get("x-media-token")):
+        raise HTTPException(401, "missing or wrong media token")
 
 
 def load_scenario(pid: str) -> dict:
@@ -94,7 +107,7 @@ async def _startup():
     ditto.start()
 
 
-@app.get("/media/patients")
+@app.get("/media/patients", dependencies=[Depends(require_token)])
 def patients():
     out = []
     for p in sorted(SCENARIOS.glob("*.json")):
@@ -108,7 +121,7 @@ def patients():
     return out
 
 
-@app.get("/media/status")
+@app.get("/media/status", dependencies=[Depends(require_token)])
 def status():
     return {"video": ditto.available, "renderer": DITTO_URL}
 
@@ -238,8 +251,14 @@ class Session:
 
 
 @app.websocket("/ws/patient")
-async def ws_patient(ws: WebSocket, patient: str = "mark"):
-    await ws.accept()
+async def ws_patient(ws: WebSocket, patient: str = "mark", token: str | None = None):
+    await ws.accept()  # accept first: a pre-accept close reaches the browser as a bare 403/1006
+    if not _token_ok(token):
+        await ws.close(code=4401, reason="missing or wrong media token")
+        return
+    if not (SCENARIOS / f"{patient}.json").exists():
+        await ws.close(code=4404, reason=f"unknown patient {patient}")
+        return
     s = Session(ws, patient)
     sessions.add(s)
     await s.send_json({"type": "status", "video": ditto.available})

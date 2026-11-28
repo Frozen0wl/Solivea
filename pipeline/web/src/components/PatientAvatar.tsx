@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PatientClient, type TurnMetrics } from '../lib/patientClient'
+import { PatientClient, mediaToken, type TurnMetrics } from '../lib/patientClient'
 
 export type PatientInfo = {
   id: string
@@ -14,7 +14,10 @@ export function usePatient(patientId: string, base = '') {
   const client = useMemo(() => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const host = base ? new URL(base).host : location.host
-    return new PatientClient(`${proto}://${host}/ws/patient?patient=${encodeURIComponent(patientId)}`)
+    const tok = mediaToken()
+    return new PatientClient(
+      `${proto}://${host}/ws/patient?patient=${encodeURIComponent(patientId)}${tok ? `&token=${encodeURIComponent(tok)}` : ''}`,
+    )
   }, [patientId, base])
   const [status, setStatus] = useState({ connected: false, video: false })
   const [speaking, setSpeaking] = useState(false)
