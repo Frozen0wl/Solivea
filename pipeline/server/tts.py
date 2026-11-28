@@ -168,6 +168,19 @@ class ElevenLabsTTS:
         self._voices = (time.time(), out)
         return out
 
+    async def lookup_library(self, voice_id: str) -> dict | None:
+        """A voice from the public ElevenLabs voice library, by id (usable for TTS without adding it to the account)."""
+        r = await self.client.get("https://api.elevenlabs.io/v1/shared-voices",
+                                  params={"page_size": 5, "search": voice_id}, headers={"xi-api-key": self.key})
+        r.raise_for_status()
+        for v in r.json().get("voices", []):
+            if v.get("voice_id") == voice_id:
+                name = v.get("name", voice_id)
+                return {"provider": "elevenlabs", "id": voice_id, "name": name.split(" - ")[0],
+                        "description": name.split(" - ")[1] if " - " in name else (v.get("description") or "")[:60],
+                        "gender": v.get("gender"), "age": v.get("age"), "accent": v.get("accent"), "library": True}
+        return None
+
     async def quota(self) -> dict | None:
         try:
             r = await self.client.get("https://api.elevenlabs.io/v1/user/subscription", headers={"xi-api-key": self.key})

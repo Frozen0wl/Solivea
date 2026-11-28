@@ -5,6 +5,7 @@ type VoiceInfo = { provider: Voice['provider']; id: string; name: string; descri
 type Catalog = {
   default_provider: string
   elevenlabs: VoiceInfo[]
+  elevenlabs_library?: VoiceInfo[]
   voxtral: VoiceInfo[]
   elevenlabs_models: Record<string, string>
   elevenlabs_quota: { characters_used: number; characters_limit: number } | null
@@ -22,17 +23,20 @@ export function VoicePicker({ client, patientId, current, onSaved, previewText, 
   const [cat, setCat] = useState<Catalog | null>(null)
   const [voice, setVoice] = useState<Voice | null>(current ?? null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [addId, setAddId] = useState('')
+  const [reload, setReload] = useState(0)
   const tok = mediaToken()
   const q = tok ? `?token=${encodeURIComponent(tok)}` : ''
 
   useEffect(() => {
     fetch(`/media/voices${q}`).then((r) => r.json()).then(setCat).catch(() => setMsg('could not load voices'))
-  }, [q])
+  }, [q, reload])
   useEffect(() => setVoice(current ?? null), [current?.provider, current?.id, current?.model])
 
   if (!cat || !voice) return null
   const key = (v: { provider: string; id: string }) => `${v.provider}:${v.id}`
-  const all = [...cat.elevenlabs, ...cat.voxtral]
+  const lib = cat.elevenlabs_library ?? []
+  const all = [...cat.elevenlabs, ...lib, ...cat.voxtral]
   const label = (v: VoiceInfo) => {
     const meta = [v.gender, v.age?.replace('_', ' '), v.accent].filter(Boolean).join(', ')
     return `${v.name}${v.description ? ` – ${v.description}` : ''}${meta ? ` (${meta})` : ''}`
@@ -63,6 +67,9 @@ export function VoicePicker({ client, patientId, current, onSaved, previewText, 
         {cat.elevenlabs.length > 0 && (
           <optgroup label="ElevenLabs">{cat.elevenlabs.map((v) => <option key={key(v)} value={key(v)}>{label(v)}</option>)}</optgroup>
         )}
+        {lib.length > 0 && (
+          <optgroup label="ElevenLabs library">{lib.map((v) => <option key={key(v)} value={key(v)}>{label(v)}</option>)}</optgroup>
+        )}
         <optgroup label="Mistral Voxtral">{cat.voxtral.map((v) => <option key={key(v)} value={key(v)}>{label(v)}</option>)}</optgroup>
       </select>
       {voice.provider === 'elevenlabs' && (
@@ -73,6 +80,17 @@ export function VoicePicker({ client, patientId, current, onSaved, previewText, 
       )}
       <button className="ghost" onClick={preview}>preview</button>
       <button className="ghost" onClick={save}>save for patient</button>
+      <input placeholder="add ElevenLabs voice id or link" value={addId} onChange={(e) => setAddId(e.target.value)} style={{ width: 230 }} />
+      <button className="ghost" disabled={!addId.trim()} onClick={async () => {
+        const v = addId.trim()
+        const r = await fetch(`/media/voices${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(v.includes('/') ? { url: v } : { id: v }) })
+        const j = await r.json()
+        if (!r.ok) return setMsg(`add failed: ${j.detail ?? r.status}`)
+        setAddId(''); setReload((n) => n + 1)
+        setVoice({ provider: 'elevenlabs', id: j.voice.id, model: voice.model ?? 'eleven_v3' })
+        setMsg(`added ${j.voice.name}; preview, then save for patient`)
+      }}>add</button>
       {quota && <span className="quota">ElevenLabs {quota.characters_used.toLocaleString()} / {quota.characters_limit.toLocaleString()} chars</span>}
       {msg && <span>{msg}</span>}
     </div>

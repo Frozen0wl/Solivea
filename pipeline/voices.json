@@ -1,0 +1,12 @@
+[
+  {
+    "provider": "elevenlabs",
+    "id": "2qnbMAl08RtkidYFI0Sr",
+    "name": "John Jay",
+    "description": "Mature, Midwest American Male",
+    "gender": "male",
+    "age": "old",
+    "accent": "american",
+    "library": true
+  }
+]

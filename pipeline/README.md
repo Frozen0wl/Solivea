@@ -248,6 +248,10 @@ With `ELEVENLABS_API_KEY` in `.env`, patients speak with **ElevenLabs**; otherwi
 
 - **Fallback:** if ElevenLabs fails before any audio (quota used up, bad voice, network), the sentence is
   spoken with Voxtral instead, so the patient never goes silent. Tested with a non-existent voice id.
+- **Library voices:** any voice from the public ElevenLabs voice library works without adding it to the account.
+  Paste its id or `elevenlabs.io/voices/<id>` link into the picker's "add" field, or call
+  `POST /media/voices {"url": "..."}`. It's stored in `pipeline/voices.json`, shared through git. Added so far:
+  John Jay (mature Midwest American male).
 - **Choosing a voice:** the demo page has a picker (all ElevenLabs voices on the account plus the Voxtral
   presets, the model, *preview*, *save for patient*, remaining ElevenLabs characters).
 - **API:**

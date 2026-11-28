@@ -289,17 +289,50 @@ async def put_face(pid: str, emotion: str, request: Request, normalize_photo: bo
             "normalize": {k: v for k, v in info.items() if k != "A"}}
 
 
+LIBRARY = ROOT / "voices.json"  # ElevenLabs library voices added by the team (shared via git)
+
+
+def _library() -> list[dict]:
+    try:
+        return json.loads(LIBRARY.read_text())
+    except (FileNotFoundError, ValueError):
+        return []
+
+
 @app.get("/media/voices", dependencies=[Depends(require_token)])
 async def media_voices():
-    """Voices for the picker: the ElevenLabs account's voices, Voxtral presets, ElevenLabs models and quota."""
+    """Voices for the picker: the ElevenLabs account's voices, library voices the team added, Voxtral presets,
+    ElevenLabs models and quota."""
     el, quota = [], None
     if eleven is not None:
         try:
             el, quota = await eleven.voices(), await eleven.quota()
         except Exception as e:  # noqa: BLE001
             log.warning("could not list ElevenLabs voices: %s", e)
-    return {"default_provider": "elevenlabs" if eleven else "voxtral", "elevenlabs": el, "voxtral": VOXTRAL_VOICES,
+    return {"default_provider": "elevenlabs" if eleven else "voxtral", "elevenlabs": el,
+            "elevenlabs_library": _library() if eleven else [], "voxtral": VOXTRAL_VOICES,
             "elevenlabs_models": EL_MODELS, "elevenlabs_quota": quota}
+
+
+@app.post("/media/voices", dependencies=[Depends(require_token)])
+async def add_library_voice(request: Request):
+    """Add a voice from the public ElevenLabs library: {"id": "<voice id>"} or {"url": "https://elevenlabs.io/voices/<id>"}.
+    Stored in pipeline/voices.json; the account itself is not changed (library voices work for TTS directly)."""
+    if eleven is None:
+        raise HTTPException(400, "ELEVENLABS_API_KEY is not set")
+    body = await request.json()
+    vid = (body.get("id") or "").strip() or (body.get("url") or "").rstrip("/").split("/")[-1].split("?")[0]
+    if not NAME_ANY.match(vid):
+        raise HTTPException(400, "give a voice id or an elevenlabs.io/voices/<id> link")
+    lib = _library()
+    if any(v["id"] == vid for v in lib):
+        return {"voice": next(v for v in lib if v["id"] == vid), "added": False}
+    info = await eleven.lookup_library(vid)
+    if info is None:
+        raise HTTPException(404, f"voice {vid} not found in the ElevenLabs voice library")
+    lib.append(info)
+    LIBRARY.write_text(json.dumps(lib, indent=2) + "\n")
+    return {"voice": info, "added": True}
 
 
 @app.post("/media/sync", dependencies=[Depends(require_token)])
