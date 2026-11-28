@@ -166,7 +166,11 @@ def build(session: dict, tags: dict[int, dict], duration_sec: int) -> dict:
         "tips": _tips(checklist, communication, professionalism),
         "nonverbal": _nonverbal(turns),
         "transcript": [{"turn": i + 1, "you": t["you"], "patient": t["patient"], "emotion": t["emotion"],
-                        "pose": t.get("pose")} for i, t in enumerate(turns)],
+                        "pose": t.get("pose"), "tool": t.get("tool"), "reading": t.get("reading")}
+                       for i, t in enumerate(turns)],
+        # Bedside tools used, with what they showed. Not scored: the FSP history does not grade them.
+        "examinations": [{"turn": i + 1, "tool": t["tool"], "label": t["label"], "reading": t["reading"]}
+                         for i, t in enumerate(turns) if t.get("tool")],
         "graded_turns": len(tags),
         "hidden_fact_found": hidden_found,
     }

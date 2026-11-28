@@ -36,6 +36,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+import exam
 import llm
 import persona
 
@@ -98,7 +99,8 @@ Answer with one JSON object that has exactly the same keys and structure as the 
 - "style": all keys like the example, written for this patient. "examples" has "easy", "medium" and "hard", each 3 to 6 Doctor:/You: exchanges with [emotion] tags showing that level's openness. "hard_routine" is a list of lines starting with "  - " that say, for this case, the vague first answer and what the exact answer needs. "private_fear" may be "" if the patient has no fear about the diagnosis.
 - "emotions" is exactly {json.dumps(EMOTIONS)}; "default_emotion" is one of them.
 - "reveal_pattern": a Python regex (case-insensitive) that matches the patient's sentence when the key hidden fact comes out.
-- "patient_sheet": what reception wrote down: name, date_of_birth (YYYY-MM-DD), sex, reason_for_visit (lay words), vitals that fit the case.
+- "patient_sheet": what reception wrote down: name, date_of_birth (YYYY-MM-DD), sex, reason_for_visit (lay words), vitals that fit the case with exactly the keys blood_pressure, heart_rate, temperature and oxygen_saturation (values with units).
+- "exam": the bedside findings, consistent with the diagnosis and the vitals: "heart" and "lungs", and "abdomen" with exactly the six regions upper_right, upper_middle, upper_left, around_navel, lower_right, lower_left. Each is {{"finding": what the doctor sees, hears or feels, in precise medical terms, "feel": what the patient feels and will act out, in plain words (pain only where the diagnosis causes it)}}.
 - "id": a short lowercase slug of the surname (a-z, 0-9, -). Leave out "avatar".
 - "generator_notes": a list of short notes to the author about anything you changed or assumed (e.g. a medically impossible request you corrected). Empty list if none.
 
@@ -286,6 +288,18 @@ def normalize(case: dict) -> tuple[dict, list[str]]:
     comm = [c for c in rubric.get("communication") or [] if isinstance(c, dict) and c.get("id") in ids]
     rubric["communication"] = comm if {c["id"] for c in comm} == ids else example["rubric"]["communication"]
     rubric["weights"] = example["rubric"]["weights"]
+
+    exam_in = case.get("exam") if isinstance(case.get("exam"), dict) else {}
+    fixed = {}
+    for part in ("heart", "lungs"):
+        f = exam_in.get(part)
+        fixed[part] = f if isinstance(f, dict) and f.get("finding") and f.get("feel") else exam.DEFAULT_FINDINGS[part]
+    belly = exam_in.get("abdomen") if isinstance(exam_in.get("abdomen"), dict) else {}
+    fixed["abdomen"] = {r: belly[r] if isinstance(belly.get(r), dict) and belly[r].get("finding") and belly[r].get("feel")
+                        else exam.DEFAULT_FINDINGS["abdomen"] for r in exam.ABDOMEN_REGIONS}
+    if fixed != {k: exam_in.get(k) for k in fixed}:
+        warnings.append("some examination findings were missing and were set to normal")
+    case["exam"] = fixed
 
     pattern = case.get("reveal_pattern")
     if pattern:

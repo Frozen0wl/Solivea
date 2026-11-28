@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 import cases_api
+import exam
 import grader
 import llm
 import patient
@@ -169,7 +170,23 @@ async def create_session(body: SessionIn):
         "last_active": time.monotonic(),
     }
     s = LIVE[sid]
-    return {k: s[k] for k in ("id", "mode", "difficulty", "door_note", "duration_sec", "title", "avatar")}
+    return {**{k: s[k] for k in ("id", "mode", "difficulty", "door_note", "duration_sec", "title", "avatar")},
+            "sheet": reception_sheet(case)}
+
+
+def reception_sheet(case: dict) -> dict:
+    """What the student may know before the talk: the reception form, nothing from the history.
+    Vitals are left out on purpose: the student measures them with the bedside tools."""
+    sheet = case.get("patient_sheet") or {}
+    age = None
+    try:
+        born = datetime.strptime(sheet.get("date_of_birth", ""), "%Y-%m-%d")
+        today = datetime.now()
+        age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+    except ValueError:
+        pass
+    return {"name": sheet.get("name"), "date_of_birth": sheet.get("date_of_birth"), "age": age,
+            "sex": sheet.get("sex"), "reason_for_visit": sheet.get("reason_for_visit"), "door_note": case["door_note"]}
 
 
 # States from pipeline/web/src/lib/studentEmotion.ts (trained classifier). "calm" adds nothing.
@@ -224,10 +241,41 @@ async def turn(sid: str, body: TurnIn):
     s = LIVE.get(sid)
     if not s:
         raise HTTPException(404, "Unknown session")
+    return await _patient_turn(s, body.text, face_note(body.student) + body.text, body.student)
+
+
+class ToolIn(BaseModel):
+    tool: str = Field(max_length=32)
+    region: str | None = Field(default=None, max_length=32)  # abdomen only
+    student: dict | None = None
+
+
+@app.get("/api/tools")
+def tools():
+    return exam.catalogue()
+
+
+@app.post("/api/sessions/{sid}/tool")
+async def use_tool(sid: str, body: ToolIn):
+    """Bedside tool: the reading comes from the case file (shown to the student only); the patient
+    gets what he feels and reacts to it."""
+    s = LIVE.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown session")
+    try:
+        used = exam.use(s["case"], body.tool, body.region)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    out = await _patient_turn(s, f"[{used['label']}]", face_note(body.student) + used["message"], body.student,
+                              tool=used)
+    return {**out, "tool": used["tool"], "region": used["region"], "label": used["label"], "reading": used["reading"]}
+
+
+async def _patient_turn(s: dict, you: str, prompt: str, student: dict | None, tool: dict | None = None) -> dict:
     s["last_active"] = time.monotonic()
     case = s["case"]
     try:
-        raw, ms = await s["llm"].ask(face_note(body.student) + body.text)
+        raw, ms = await s["llm"].ask(prompt)
         raw, pose = split_gesture(raw)
         text, emotion = llm.parse(raw, case["emotions"], case["default_emotion"])
         if not text:
@@ -235,10 +283,12 @@ async def turn(sid: str, body: TurnIn):
         source = llm.PROVIDER
     except Exception as ex:  # LLM down: keep the demo alive with the scripted patient
         print(f"LLM failed ({ex!r}), using scripted patient")
-        text, emotion, _ = patient.reply(body.text, s["difficulty"])
+        text, emotion, _ = patient.reply(you, s["difficulty"])
         ms, source, pose = None, "scripted", None
-    s["turns"].append({"you": body.text, "patient": text, "emotion": emotion, "pose": pose, "student": body.student})
-    s["grader"].add(len(s["turns"]), body.text, text, emotion)  # tags this exchange in the background
+    s["turns"].append({"you": you, "patient": text, "emotion": emotion, "pose": pose, "student": student,
+                       **({"tool": tool["tool"], "label": tool["label"], "reading": tool["reading"]} if tool else {})})
+    # tags this exchange in the background; an examination is shown to the grader as what the doctor did
+    s["grader"].add(len(s["turns"]), f"(examines: {tool['label']})" if tool else you, text, emotion)
     s["hidden_fact_found"] |= bool(s["reveal"] and s["reveal"].search(text))
     return {"reply": text, "emotion": emotion, "pose": pose, "llm_ms": ms, "source": source}
 

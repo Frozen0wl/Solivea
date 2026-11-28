@@ -507,5 +507,42 @@
       "medium": "Doctor: What brings you in today?\nYou: [anxious] I've got this burning in my chest since last night. A colleague more or less ordered me to come, so... here I am.\nDoctor: Where exactly is the burning?\nYou: [anxious] Here, behind the breastbone. It goes up into my throat.\nDoctor: Do you take any medication?\nYou: [neutral] Yes, two. Candesartan in the morning for the blood pressure, and Simvastatin in the evening for cholesterol.\nDoctor: And did you take anything for the pain?\nYou: [neutral] Oh, right, I had Maaloxan at home. And Gaviscon. That helped a bit, actually.\nDoctor: Do you smoke?\nYou: [embarrassed] Yeah... a bit. Started again a few years ago.\nDoctor: How many a day?\nYou: [embarrassed] About ten. I know, I know."
     }
   },
-  "reveal_pattern": "(twin|brother).{0,60}heart attack|heart attack.{0,60}(twin|brother)"
+  "reveal_pattern": "(twin|brother).{0,60}heart attack|heart attack.{0,60}(twin|brother)",
+  "exam": {
+    "about": "Bedside examination. 'finding' is what the doctor sees or hears (shown on screen only); 'feel' is what the patient feels and acts out. Measured values come from patient_sheet.vitals.",
+    "heart": {
+      "finding": "Regular rhythm, about 86/min. Normal first and second heart sounds, no murmurs, no rubs.",
+      "feel": "The cold stethoscope on your chest. Nothing hurts."
+    },
+    "lungs": {
+      "finding": "Normal vesicular breath sounds on both sides. No crackles, no wheezing.",
+      "feel": "The cold stethoscope on your back while you breathe in and out deeply. Breathing in deeply does not hurt."
+    },
+    "abdomen": {
+      "upper_right": {
+        "finding": "Soft, not tender, no guarding",
+        "feel": "Nothing much, just the doctor's hand pressing. No pain."
+      },
+      "upper_middle": {
+        "finding": "Mild tenderness in the epigastrium, no guarding, no rebound tenderness.",
+        "feel": "A dull, uncomfortable pressure right under the breastbone, the same area that burns. You wince a little, but it is not sharp."
+      },
+      "upper_left": {
+        "finding": "Soft, not tender, no guarding",
+        "feel": "Nothing much, just the doctor's hand pressing. No pain."
+      },
+      "around_navel": {
+        "finding": "Soft, not tender, no guarding",
+        "feel": "Nothing much, just the doctor's hand pressing. No pain."
+      },
+      "lower_right": {
+        "finding": "Soft, not tender, no guarding",
+        "feel": "Nothing much, just the doctor's hand pressing. No pain."
+      },
+      "lower_left": {
+        "finding": "Soft, not tender, no guarding",
+        "feel": "Nothing much, just the doctor's hand pressing. No pain."
+      }
+    }
+  }
 }
