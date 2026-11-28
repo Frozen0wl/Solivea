@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solivea Intro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/*
+  Solivea presentation intro. Plays by itself after one click (browsers only allow sound after a click).
+  Keys: Space pause/resume · → next scene · ← previous scene · R restart · F fullscreen
+  Put the filmed intro scene next to this file as intro.mp4 (or change CONFIG.introVideo below).
+  Open with ?from=3 to start at scene 3 when rehearsing.
+*/
+:root {
+  --bg: #0b1d42;
+  --bg-deep: #071430;
+  --ink: #ffffff;
+  --muted: #a8bbdb;
+  --line: rgba(255, 255, 255, .16);
+  --accent: #3ee08f;
+  --accent-dim: rgba(62, 224, 143, .14);
+  --warm: #f3bd85;
+  --bad: #ff8573;
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ease: cubic-bezier(.22, .8, .2, 1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: radial-gradient(120% 90% at 50% 35%, var(--bg), var(--bg-deep)); color: var(--ink); font-family: var(--sans); overflow: hidden; }
+body.paused *, body.paused *::before, body.paused *::after { animation-play-state: paused !important; }
+body.running { cursor: none; }
+
+/* soft moving light behind everything */
+.glow { position: fixed; inset: -20%; pointer-events: none; opacity: 0; transition: opacity 2s var(--ease);
+  background:
+    radial-gradient(40% 35% at 30% 40%, rgba(62, 224, 143, .10), transparent 70%),
+    radial-gradient(35% 30% at 72% 65%, rgba(243, 189, 133, .07), transparent 70%);
+  animation: drift 24s ease-in-out infinite alternate; }
+.glow.on { opacity: 1; }
+@keyframes drift { to { transform: translate(4%, -3%) scale(1.08); } }
+
+.scene { position: fixed; inset: 0; display: grid; place-items: center; padding: 6vh 7vw;
+  opacity: 0; visibility: hidden; transition: opacity 1.1s var(--ease), visibility 0s 1.1s; }
+.scene.on { opacity: 1; visibility: visible; transition: opacity 1.1s var(--ease), visibility 0s; }
+
+/* reveal helper: children with .r fade up when the scene adds .in to them */
+.r { opacity: 0; transform: translateY(22px); filter: blur(6px);
+  transition: opacity 1s var(--ease), transform 1s var(--ease), filter 1s var(--ease); }
+.r.in { opacity: 1; transform: none; filter: none; }
+
+.eyebrow { font-size: clamp(11px, 1vw, 14px); letter-spacing: .28em; text-transform: uppercase; color: var(--accent); font-weight: 500; }
+.title { font-family: var(--serif); font-weight: 400; font-size: clamp(34px, 5.4vw, 84px); line-height: 1.02; letter-spacing: -.01em; }
+.title em { color: var(--accent); }
+.note { color: var(--muted); font-size: clamp(11px, .95vw, 14px); }
+
+/* ---------- start ---------- */
+#start { z-index: 10; cursor: pointer; text-align: center; }
+#start .ring { width: 74px; height: 74px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; margin: 0 auto 22px;
+  animation: breathe 2.6s ease-in-out infinite; }
+#start .ring::after { content: ""; border-left: 14px solid var(--ink); border-top: 9px solid transparent; border-bottom: 9px solid transparent; margin-left: 4px; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 14px rgba(62, 224, 143, .06); border-color: rgba(62, 224, 143, .5); } }
+#start p { color: var(--muted); font-size: 14px; letter-spacing: .04em; }
+#start kbd { font-family: var(--sans); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+
+/* ---------- intro video ---------- */
+#video { padding: 0; background: #000; }
+#introVideo { width: 100%; height: 100%; object-fit: contain; background: #000;
+  transition: transform 6s var(--ease), filter 3s var(--ease), opacity 3s var(--ease); }
+#video.fade #introVideo { transform: scale(1.12); filter: blur(14px) brightness(.35) saturate(.6); }
+#videoMissing { position: absolute; text-align: center; }
+
+/* ---------- bridge ---------- */
+#bridge { text-align: center; z-index: 2; }
+#bridge .title { max-width: 18ch; margin: 0 auto; }
+#bridge .title + .title { margin-top: .25em; }
+
+/* ---------- brand ---------- */
+#brand { text-align: center; }
+.wordmark { font-family: var(--serif); font-size: clamp(64px, 13vw, 210px); line-height: .9; letter-spacing: -.02em; display: inline-flex; }
+.wordmark span { display: inline-block; opacity: 0; transform: translateY(.25em); filter: blur(10px);
+  transition: opacity 1.1s var(--ease), transform 1.1s var(--ease), filter 1.1s var(--ease); }
+.wordmark.in span { opacity: 1; transform: none; filter: none; }
+.wordmark .dot { color: var(--accent); animation: dotIn .8s var(--ease) both; }
+@keyframes dotIn { from { opacity: 0; transform: translateY(.2em); } }
+.rule { height: 1px; width: 0; background: linear-gradient(90deg, transparent, var(--accent), transparent); margin: 3vh auto; transition: width 1.6s var(--ease); }
+.rule.in { width: min(420px, 50vw); }
+#brand .tag { font-size: clamp(15px, 1.6vw, 24px); color: var(--muted); font-weight: 300; }
+
+/* ---------- avatar ---------- */
+.avatar-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 5vw; align-items: center; width: min(1300px, 100%); }
+.face { position: relative; aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: #111;
+  box-shadow: 0 40px 120px rgba(0, 0, 0, .6), 0 0 0 1px var(--line); }
+.face video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .9s ease; }
+.face video.show { opacity: 1; }
+.face .live { position: absolute; top: 16px; left: 16px; display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+  background: rgba(0, 0, 0, .45); backdrop-filter: blur(8px); padding: 7px 12px; border-radius: 999px; }
+.face .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: blink 1.4s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+.caption { position: absolute; left: 6%; right: 6%; bottom: 6%; text-align: center; font-size: clamp(14px, 1.45vw, 21px); line-height: 1.35;
+  background: rgba(0, 0, 0, .55); backdrop-filter: blur(10px); padding: .7em 1em; border-radius: 14px; opacity: 0; transform: translateY(8px); transition: .5s var(--ease); }
+.caption.in { opacity: 1; transform: none; }
+.side .title { font-size: clamp(30px, 4vw, 62px); margin: 14px 0 22px; }
+.patient-card { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 4px; }
+.patient-card b { font-weight: 500; font-size: clamp(15px, 1.4vw, 20px); }
+.patient-card span { color: var(--muted); font-size: clamp(13px, 1.1vw, 16px); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+.chip { font-size: clamp(11px, 1vw, 14px); padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); transition: all .5s var(--ease); }
+.chip.hot { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 30px; }
+.facts div { border-left: 1px solid var(--accent); padding-left: 12px; }
+.facts strong { display: block; font-family: var(--serif); font-weight: 400; font-size: clamp(24px, 2.6vw, 40px); }
+.facts span { color: var(--muted); font-size: clamp(11px, .95vw, 14px); }
+
+/* ---------- tech ---------- */
+.rail { --n: 4; position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); margin-top: 9vh; }
+.rail .line, .rail .fill { position: absolute; top: calc(clamp(30px, 3.4vw, 54px) + 9px); left: 12.5%; height: 1px; }
+.rail .line { right: 12.5%; background: var(--line); }
+.rail .fill { width: 0; background: var(--accent); box-shadow: 0 0 12px var(--accent); transition: width 1.2s var(--ease); }
+.st { text-align: center; position: relative; }
+.st .verb { font-family: var(--serif); font-style: italic; font-size: clamp(30px, 3.4vw, 54px); line-height: 1; color: var(--muted); transition: color .8s var(--ease); }
+.st .dot { display: block; width: 18px; height: 18px; margin: 0 auto; border-radius: 50%; background: var(--bg); border: 1px solid var(--muted); position: relative; z-index: 1; transition: all .8s var(--ease); }
+.st b { display: block; margin-top: 22px; font-weight: 500; font-size: clamp(15px, 1.4vw, 21px); }
+.st span { display: block; margin-top: 4px; color: var(--muted); font-size: clamp(12px, 1vw, 15px); }
+.st.on .verb { color: var(--ink); }
+.st.on .dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 8px rgba(62, 224, 143, .15), 0 0 24px var(--accent); }
+.branch { position: relative; width: 25%; margin: 0 0 0 25%; text-align: center; padding-top: 7vh; }
+.branch::before { content: ""; position: absolute; top: 4px; left: 50%; width: 1px; height: 0; background: var(--accent); box-shadow: 0 0 10px var(--accent); transition: height 1.2s var(--ease); }
+.branch.in::before { height: calc(7vh - 14px); }
+.branch b { font-weight: 500; font-size: clamp(14px, 1.25vw, 19px); }
+.branch .verb { font-family: var(--serif); font-style: italic; font-size: clamp(22px, 2.2vw, 34px); color: var(--accent); display: block; margin-bottom: 4px; }
+.branch span { display: block; color: var(--muted); font-size: clamp(12px, 1vw, 15px); margin-top: 3px; }
+.built { margin-top: 3vh; text-align: center; }
+.fact { margin-top: 5vh; min-height: 2.6em; text-align: center; font-family: var(--serif); font-size: clamp(18px, 1.9vw, 30px); line-height: 1.25;
+  opacity: 0; transform: translateY(8px); transition: opacity .5s var(--ease), transform .5s var(--ease); }
+.fact.in { opacity: 1; transform: none; }
+.fact .how { font-family: var(--sans); font-size: clamp(10px, .8vw, 12px); letter-spacing: .24em; text-transform: uppercase; color: var(--accent); margin-right: 14px; vertical-align: .35em; }
+/* ---------- numbers (data) ---------- */
+.wrap { width: min(1300px, 100%); }
+.head { margin-bottom: 6vh; }
+.head .title { margin-top: 14px; max-width: 20ch; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.4vw; }
+.stat { border-top: 1px solid var(--line); padding-top: 22px; position: relative; }
+.stat::before { content: ""; position: absolute; top: -1px; left: 0; height: 1px; width: 0; background: var(--accent); transition: width 1.4s var(--ease); }
+.stat.in::before { width: 100%; }
+.big { font-family: var(--serif); font-size: clamp(48px, 7vw, 116px); line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.big small { font-size: .45em; color: var(--accent); margin-left: .08em; }
+.stat p { margin-top: 12px; font-size: clamp(13px, 1.15vw, 17px); line-height: 1.4; }
+.stat .note { margin-top: 6px; display: block; }
+
+/* ---------- speed ---------- */
+.speed { display: grid; grid-template-columns: 1.1fr 1fr; gap: 5vw; align-items: end; }
+.hero-num { margin-top: 3vh; font-family: var(--serif); font-size: clamp(110px, 17vw, 290px); line-height: .82; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.hero-num small { font-size: .32em; color: var(--accent); letter-spacing: 0; margin-left: .1em; }
+.speed .lead { font-size: clamp(15px, 1.5vw, 22px); margin-top: 18px; max-width: 26ch; line-height: 1.35; }
+.track { margin-top: 7vh; grid-column: 1 / -1; }
+.lanes { position: relative; height: 54px; border-radius: 12px; background: rgba(255, 255, 255, .04); overflow: hidden; display: flex; }
+.lane { height: 100%; width: 0; display: flex; align-items: center; padding: 0 14px; font-size: clamp(11px, 1vw, 14px); white-space: nowrap; overflow: hidden;
+  transition: width 1.1s var(--ease); }
+.lane.a { background: rgba(255, 255, 255, .10); }
+.lane.b { background: var(--accent-dim); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(62, 224, 143, .35); }
+.lane.c { background: rgba(243, 189, 133, .14); color: var(--warm); box-shadow: inset 0 0 0 1px rgba(243, 189, 133, .35); }
+.track .legend { display: flex; justify-content: space-between; margin-top: 10px; }
+.mini { display: grid; gap: 22px; }
+.mini div { border-top: 1px solid var(--line); padding-top: 14px; }
+.mini strong { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3.4vw, 54px); display: block; line-height: 1; }
+.mini span { color: var(--muted); font-size: clamp(12px, 1.05vw, 15px); }
+
+/* ---------- feedback ---------- */
+.fb { display: grid; grid-template-columns: 1fr 1.25fr; gap: 3vw; margin-top: 2vh; }
+.panel { border: 1px solid var(--line); border-radius: 22px; padding: clamp(18px, 2.2vw, 34px); background: rgba(255, 255, 255, .025); }
+.panel h3 { font-weight: 500; font-size: clamp(12px, 1vw, 14px); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); margin-bottom: 20px; }
+.reading { display: grid; gap: 14px; }
+.reading .row { display: flex; justify-content: space-between; align-items: center; font-size: clamp(14px, 1.3vw, 19px); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.pill { font-size: .8em; padding: 5px 12px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); transition: all .5s var(--ease); }
+.pill.warn { background: rgba(243, 189, 133, .14); color: var(--warm); }
+.meter { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .07); overflow: hidden; margin-top: 4px; }
+.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 1.6s var(--ease); }
+.checks { display: grid; gap: 10px; }
+.check { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; font-size: clamp(13px, 1.2vw, 18px); line-height: 1.35; }
+.check .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; margin-top: 1px; }
+.check.ok .ic { background: var(--accent-dim); color: var(--accent); }
+.check.miss .ic { background: rgba(255, 133, 115, .15); color: var(--bad); }
+.check small { display: block; color: var(--muted); font-size: .8em; margin-top: 2px; }
+.score { display: flex; align-items: center; gap: 18px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.score svg { width: 64px; height: 64px; transform: rotate(-90deg); }
+.score circle { fill: none; stroke-width: 6; }
+.score .bgc { stroke: rgba(255, 255, 255, .08); }
+.score .fgc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 176; stroke-dashoffset: 176; transition: stroke-dashoffset 1.8s var(--ease); }
+.score b { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3vw, 46px); }
+
+/* ---------- doctors ---------- */
+.docs { display: grid; grid-template-columns: .8fr 1.2fr; gap: 5vw; align-items: center; }
+.quotes { display: grid; gap: 18px; }
+blockquote { font-family: var(--serif); font-size: clamp(20px, 2.2vw, 34px); line-height: 1.2; border-left: 2px solid var(--accent); padding: 4px 0 4px 22px; }
+blockquote cite { display: block; margin-top: 10px; font-family: var(--sans); font-style: normal; font-size: clamp(12px, 1vw, 14px); color: var(--muted); }
+.ph { color: var(--warm); }
+
+/* ---------- end ---------- */
+#end { text-align: center; }
+#end .tag { font-family: var(--serif); font-style: italic; font-size: clamp(22px, 2.6vw, 40px); color: var(--muted); }
+
+/* progress + hint */
+#progress { position: fixed; left: 0; bottom: 0; height: 2px; background: var(--accent); width: 0; opacity: .5; z-index: 20; transition: width .3s linear; }
+#pausedHint { position: fixed; top: 20px; right: 24px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); opacity: 0; transition: opacity .3s; z-index: 20; }
+body.paused #pausedHint { opacity: 1; }
+
+@media (max-width: 860px) {
+  .avatar-grid, .speed, .fb, .docs { grid-template-columns: 1fr; }
+  .flow { grid-template-columns: 1fr 1fr; }
+  .stats { grid-template-columns: repeat(2, 1fr); row-gap: 5vh; }
+  .face { max-width: 60vh; }
+}
+@media (prefers-reduced-motion: reduce) { .glow { animation: none; } }
+</style>
+</head>
+<body>
+<div class="glow" id="glow"></div>
+
+<section class="scene on" id="start">
+  <div>
+    <div class="ring"></div>
+    <p>Click to start · <kbd>Space</kbd> pause · <kbd>→</kbd> skip · <kbd>F</kbd> fullscreen</p>
+  </div>
+</section>
+
+<section class="scene" id="video">
+  <video id="introVideo" playsinline preload="auto"></video>
+  <div id="videoMissing" hidden>
+    <div class="eyebrow">Intro scene</div>
+    <p class="note" style="margin-top:10px">Video not found. Put it next to this file as <b>intro.mp4</b>.</p>
+  </div>
+</section>
+
+<section class="scene" id="bridge">
+  <div>
+    <h1 class="title r">Every doctor has a first difficult conversation.</h1>
+    <h1 class="title r"><em>It shouldn't be with a real patient.</em></h1>
+  </div>
+</section>
+
+<section class="scene" id="brand">
+  <div>
+    <div class="wordmark" id="wordmark"></div>
+    <div class="rule"></div>
+    <p class="tag r">A virtual patient you can actually talk to.</p>
+  </div>
+</section>
+
+<section class="scene" id="avatar">
+  <div class="avatar-grid">
+    <div class="face r">
+      <video id="faceA" muted loop playsinline preload="auto"></video>
+      <video id="faceB" muted loop playsinline preload="auto"></video>
+      <div class="live"><i></i>Live patient</div>
+      <div class="caption" id="caption"></div>
+    </div>
+    <div class="side">
+      <div class="eyebrow r">Meet the patient</div>
+      <h2 class="title r">He talks, he answers, <em>he feels.</em></h2>
+      <div class="patient-card r">
+        <b>Markus Reckmann, 47</b>
+        <span>Police officer · burning chest pain since last night</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="scene" id="tech">
+  <div class="wrap">
+    <div class="eyebrow r">Under the hood</div>
+    <h2 class="title r" style="margin-top:14px">From your question <em>to his answer.</em></h2>
+    <div class="rail r">
+      <div class="line"></div><div class="fill"></div>
+      <div class="st"><div class="verb">hears</div><i class="dot"></i><b>Whisper</b><span>speech to text, on device</span></div>
+      <div class="st"><div class="verb">thinks</div><i class="dot"></i><b>Claude Opus</b><span>plays the patient from the case file</span></div>
+      <div class="st"><div class="verb">speaks</div><i class="dot"></i><b>Voxtral TTS</b><span>an emotional voice</span></div>
+      <div class="st"><div class="verb">moves</div><i class="dot"></i><b>Ditto</b><span>lip-synced face, live on GPU</span></div>
+    </div>
+    <div class="branch r"><span class="verb">and sees you</span><b>MediaPipe + EfficientNet</b><span>your expression and eye contact shape his reply</span></div>
+    <p class="fact" id="fact"><span class="how">How</span><span id="factText"></span></p>
+    <p class="built note r">Built with React · FastAPI · WebSockets · FLUX.2 for the patient's portraits</p>
+  </div>
+</section>
+
+<section class="scene" id="data">
+  <div class="wrap">
+    <div class="head">
+      <div class="eyebrow r">Built on real material</div>
+      <h2 class="title r">Grounded in <em>clinical cases</em>, not invented ones.</h2>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+</section>
+
+<section class="scene" id="speed">
+  <div class="wrap speed">
+    <div>
+      <div class="eyebrow r">Fast enough to feel real</div>
+      <div class="hero-num r"><span id="speedNum">0.0</span><small>s</small></div>
+      <p class="lead r">until the patient knows what to say. Median, measured across a 7-question history.</p>
+    </div>
+    <div class="mini">
+      <div class="r"><strong>~1 s</strong><span>to his voice and moving face</span></div>
+      <div class="r"><strong>40–54 fps</strong><span>face rendering, 25 needed</span></div>
+      <div class="r"><strong>10–20 ms</strong><span>to read the student's expression</span></div>
+    </div>
+    <div class="track r">
+      <div class="lanes">
+        <div class="lane a" data-w="22">You ask</div>
+        <div class="lane b" data-w="40">Patient thinks · 1.8 s</div>
+        <div class="lane c" data-w="38">Voice + face · ~1 s to first sound</div>
+      </div>
+      <div class="legend note"><span>question ends</span><span>he answers, in character, with emotion</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="scene" id="feedback">
+  <div class="wrap">
+    <div class="eyebrow r">Feedback</div>
+    <h2 class="title r" style="margin:14px 0 4vh">It watches how you talk,<br><em>not just what you ask.</em></h2>
+    <div class="fb">
+      <div class="panel r">
+        <h3>While you talk</h3>
+        <div class="reading">
+          <div class="row"><span>Eye contact</span><span class="pill" id="eye">steady</span></div>
+          <div class="row"><span>Your expression</span><span class="pill" id="expr">calm</span></div>
+          <div>
+            <div class="row" style="border:0;padding:0"><span>Patient's trust</span><span class="note" id="trustTxt">guarded</span></div>
+            <div class="meter"><i id="trust"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel r">
+        <h3>After you talk</h3>
+        <div class="checks" id="checks"></div>
+        <div class="score">
+          <svg viewBox="0 0 64 64"><circle class="bgc" cx="32" cy="32" r="28"/><circle class="fgc" id="ring" cx="32" cy="32" r="28"/></svg>
+          <div><b id="scoreNum">0</b><span class="note"> / 100 history-taking</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="scene" id="doctors">
+  <div class="wrap docs">
+    <div>
+      <div class="eyebrow r">Tested with real users</div>
+      <div class="big r" style="margin-top:16px" id="docCount"></div>
+      <p class="r" style="font-size:clamp(16px,1.6vw,24px);margin-top:10px" id="docLabel"></p>
+    </div>
+    <div class="quotes" id="quotes"></div>
+  </div>
+</section>
+
+<section class="scene" id="end">
+  <div>
+    <div class="wordmark" id="wordmark2"></div>
+    <div class="rule"></div>
+    <p class="tag r">Practise the conversation before it matters.</p>
+  </div>
+</section>
+
+<div id="progress"></div>
+<div id="pausedHint">Paused</div>
+
+<script>
+/* ===================== EDIT HERE ===================== */
+const CONFIG = {
+  introVideo: "intro.mp4",                       // the filmed junior-doctor scene, next to this file
+  idle: "../pipeline/assets/idle/mark/",          // Mark's baked idle loops from the pipeline
+  // Doctor test. Text in [brackets] is shown in orange as a placeholder: replace with the real facts.
+  doctors: {
+    count: "[N]",
+    label: "doctors talked to Solivea's patient",
+    quotes: [
+      { text: "[What a doctor said after trying it]", who: "[Name], [role, e.g. resident in internal medicine]" },
+      { text: "[A second quote]", who: "[Name], [role]" },
+    ],
+  },
+};
+/* ===================================================== */
+
+const $ = (s) => document.querySelector(s);
+const ph = (s) => s.replace(/\[([^\]]+)\]/g, '<span class="ph">[$1]</span>');
+
+// ---------- pausable timeline ----------
+let paused = false, runId = 0, current = -1, started = false;
+const ABORT = Symbol("abort");
+function wait(ms) {
+  const id = runId;
+  return new Promise((res, rej) => {
+    let left = ms, last = performance.now();
+    (function tick() {
+      if (id !== runId) return rej(ABORT);
+      const now = performance.now();
+      if (!paused) left -= now - last;
+      last = now;
+      left <= 0 ? res() : setTimeout(tick, Math.min(30, Math.max(1, left)));
+    })();
+  });
+}
+const reveal = (scene, sel = ".r") => scene.querySelectorAll(sel).forEach((el) => el.classList.add("in"));
+async function stagger(els, gap) { for (const el of els) { el.classList.add("in"); await wait(gap); } }
+
+function countUp(el, to, ms, fmt = (v) => Math.round(v)) {
+  const id = runId, t0 = performance.now();
+  (function f() {
+    if (id !== runId) return;
+    const p = Math.min(1, (performance.now() - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(to * e);
+    if (p < 1) requestAnimationFrame(f);
+  })();
+}
+function letters(el, word, dot = true) { el.innerHTML = [...word].map((c, i) => `<span style="transition-delay:${i * 70}ms">${c}</span>`).join("") + (dot ? `<span class="dot" style="transition-delay:${word.length * 70}ms">.</span>` : ""); }
+
+// "Avelios" -> "Solivea": every letter flies in an arc to its place in the new word (same letters, rearranged)
+async function anagram(w, from, to, ms = 1600) {
+  const src = [...w.querySelectorAll("span")], used = new Set();
+  const map = [...from].map((c) => { const j = [...to].findIndex((t, k) => !used.has(k) && t.toLowerCase() === c.toLowerCase()); used.add(j); return j; });
+  const probe = document.createElement("div");
+  probe.className = "wordmark"; probe.style.cssText = "position:absolute;visibility:hidden;left:0;top:0";
+  probe.innerHTML = [...to].map((c) => `<span style="opacity:1;transform:none;filter:none">${c}</span>`).join("");
+  document.body.appendChild(probe);
+  const tgt = [...probe.children], tW = probe.offsetWidth, sW = w.offsetWidth, sL = src[0].offsetLeft;
+  const em = parseFloat(getComputedStyle(w).fontSize);
+  const anims = src.map((el, i) => {
+    const t = tgt[map[i]];
+    const dx = (t.offsetLeft - tW / 2) - (el.offsetLeft - sL - sW / 2);
+    const dy = (i % 2 ? -1 : 1) * 0.32 * em;
+    el.style.transitionDelay = "0ms";
+    setTimeout(() => { el.textContent = to[map[i]]; }, ms / 2 + i * 60);   // A -> a, s -> S mid-flight
+    return el.animate([
+      { transform: "translate(0,0)" },
+      { transform: `translate(${dx / 2}px,${dy}px)`, offset: .5 },
+      { transform: `translate(${dx}px,0)` },
+    ], { duration: ms, delay: i * 60, easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
+  });
+  probe.remove();
+  await wait(ms + src.length * 60 + 80);   // own clock: pausable, and doesn't hang if an animation never reports "finished"
+  anims.forEach((a) => a.cancel());
+  w.innerHTML = [...to].map((c) => `<span>${c}</span>`).join("") + `<span class="dot">.</span>`;
+}
+
+// ---------- scenes ----------
+const vid = $("#introVideo");
+vid.src = CONFIG.introVideo;
+
+const SCENES = [
+  { id: "video", async run(s) {
+      $("#glow").classList.remove("on");
+      s.classList.remove("fade");
+      let ok = true;
+      try { vid.currentTime = 0; await vid.play(); } catch (e) { ok = false; }
+      if (!ok || vid.error) { vid.hidden = true; $("#videoMissing").hidden = false; await wait(2500); return; }
+      await new Promise((res, rej) => {
+        const id = runId;
+        vid.onended = res;
+        (function guard() { if (id !== runId) { vid.pause(); return rej(ABORT); } if (!vid.ended) requestAnimationFrame(guard); })();
+      });
+    },
+    keep: true },   // last frame stays behind the bridge text
+
+  { id: "bridge", async run(s) {
+      $("#video").classList.add("on", "fade");
+      $("#glow").classList.add("on");
+      await wait(1200);
+      const [a, b] = s.querySelectorAll(".title");
+      a.classList.add("in"); await wait(2200);
+      b.classList.add("in"); await wait(2600);
+    } },
+
+  { id: "brand", async run(s) {
+      $("#video").classList.remove("on");
+      const w = $("#wordmark"); letters(w, "Avelios", false);
+      await wait(300); w.classList.add("in");
+      await wait(2400);                       // let "Avelios" sit for a moment
+      await anagram(w, "Avelios", "Solivea");
+      await wait(300); s.querySelector(".rule").classList.add("in");
+      await wait(500); reveal(s);
+      await wait(3200);
+    } },
+
+  { id: "avatar", async run(s) {
+      // just Mark, neutral idle loop: blinks and small head motion, no expression changes
+      const A = $("#faceA");
+      A.src = CONFIG.idle + "neutral.mp4";
+      A.play().catch(() => {});
+      A.classList.add("show");
+      await stagger(s.querySelectorAll(".r"), 300);
+      await wait(6500);
+    } },
+
+  { id: "tech", async run(s) {
+      // one fact per station, all from the code / pipeline README
+      const facts = [
+        "Silence and noise are filtered out first, so it never invents words you didn't say.",
+        "One live session per exam. Hidden facts only come out when you earn his trust.",
+        "The voice streams while it's generated: first sound in 0.3 to 0.6 seconds.",
+        "His voice waits for the first video frame, so lips and sound stay within 40 ms.",
+      ];
+      const branchFact = "Calibrated to your resting face, and the image never leaves your laptop.";
+      const st = [...s.querySelectorAll(".st")], fill = s.querySelector(".fill"), fact = $("#fact"), ft = $("#factText");
+      st.forEach((x) => x.classList.remove("on")); fill.style.width = 0; fact.classList.remove("in");
+      const say = async (t) => { fact.classList.remove("in"); await wait(350); ft.textContent = t; fact.classList.add("in"); };
+      await stagger(s.querySelectorAll(".eyebrow, .title"), 350);
+      s.querySelector(".rail").classList.add("in");
+      await wait(900);
+      for (const [i, x] of st.entries()) {
+        x.classList.add("on");
+        fill.style.width = (i / (st.length - 1)) * 75 + "%";
+        await say(facts[i]);
+        await wait(3000);
+      }
+      s.querySelector(".branch").classList.add("in");
+      await say(branchFact);
+      await wait(3200);
+      s.querySelector(".built").classList.add("in");
+      await wait(3500);
+    } },
+
+  { id: "data", async run(s) {
+      const stats = [
+        { n: 229, suf: "",   p: "pages of clinical case material", note: "Düsseldorf cases, GERD and DVT protocols" },
+        { n: 22,  suf: "",   p: "history topics scripted per patient", note: "symptoms, red flags, meds, family, social" },
+        { n: 7,   suf: "",   p: "facial expressions per patient", note: "from one photo, FLUX.2 + Ditto" },
+        { n: 440, suf: "k+", p: "labelled faces behind the model that reads the student", note: "AffectNet, EfficientNet-B0" },
+      ];
+      $("#stats").innerHTML = stats.map((x) => `<div class="stat r"><div class="big"><span>0</span><small>${x.suf}</small></div><p>${x.p}</p><span class="note">${x.note}</span></div>`).join("");
+      await stagger(s.querySelectorAll(".head .r"), 350);
+      for (const [i, el] of [...s.querySelectorAll(".stat")].entries()) {
+        el.classList.add("in"); countUp(el.querySelector("span"), stats[i].n, 1600); await wait(450);
+      }
+      await wait(4200);
+    } },
+
+  { id: "speed", async run(s) {
+      s.querySelectorAll(".lane").forEach((l) => (l.style.width = 0));
+      await stagger(s.querySelectorAll(".speed > div:first-child .r"), 300);
+      countUp($("#speedNum"), 1.8, 1400, (v) => v.toFixed(1));
+      await wait(900);
+      await stagger(s.querySelectorAll(".mini .r"), 350);
+      s.querySelector(".track").classList.add("in");
+      for (const l of s.querySelectorAll(".lane")) { await wait(500); l.style.width = l.dataset.w + "%"; }
+      await wait(4300);
+    } },
+
+  { id: "feedback", async run(s) {
+      const checks = [
+        { ok: true,  t: "Character and location of the pain" },
+        { ok: true,  t: "Red flags: radiation to arm or jaw" },
+        { ok: true,  t: "Medication and smoking" },
+        { ok: false, t: "Family history", sub: "Missed: his twin brother's heart attack, the real reason he is scared" },
+        { ok: false, t: "Asked what worries him", sub: "He played it down twice and nobody followed up" },
+      ];
+      $("#checks").innerHTML = checks.map((c) => `<div class="check r ${c.ok ? "ok" : "miss"}"><span class="ic">${c.ok ? "✓" : "!"}</span><div>${c.t}${c.sub ? `<small>${c.sub}</small>` : ""}</div></div>`).join("");
+      const eye = $("#eye"), expr = $("#expr"), trust = $("#trust"), trustTxt = $("#trustTxt");
+      eye.textContent = "steady"; eye.className = "pill"; expr.textContent = "calm"; expr.className = "pill"; trust.style.width = "18%"; trustTxt.textContent = "guarded";
+      $("#ring").style.strokeDashoffset = 176; $("#scoreNum").textContent = "0";
+      await stagger(s.querySelectorAll(":scope .wrap > .r"), 300);
+      await stagger(s.querySelectorAll(".panel"), 300);
+      await wait(700);  trust.style.width = "42%"; trustTxt.textContent = "opening up";
+      await wait(1100); eye.textContent = "looking away"; eye.className = "pill warn";
+      await wait(900);  expr.textContent = "frustrated"; expr.className = "pill warn"; trust.style.width = "30%"; trustTxt.textContent = "closing off";
+      await wait(1100); eye.textContent = "steady"; eye.className = "pill"; expr.textContent = "smiling"; expr.className = "pill"; trust.style.width = "74%"; trustTxt.textContent = "trusts you";
+      await stagger(s.querySelectorAll(".check"), 380);
+      const score = 68;
+      $("#ring").style.strokeDashoffset = 176 * (1 - score / 100);
+      countUp($("#scoreNum"), score, 1600);
+      await wait(4200);
+    } },
+
+  { id: "doctors", async run(s) {
+      const d = CONFIG.doctors;
+      $("#docCount").innerHTML = ph(d.count);
+      $("#docLabel").innerHTML = ph(d.label);
+      $("#quotes").innerHTML = d.quotes.map((q) => `<blockquote class="r">“${ph(q.text)}”<cite>${ph(q.who)}</cite></blockquote>`).join("");
+      await stagger(s.querySelectorAll(".r"), 450);
+      await wait(5200);
+    } },
+
+  { id: "end", async run(s) {
+      const w = $("#wordmark2"); letters(w, "Solivea");
+      await wait(300); w.classList.add("in");
+      await wait(900); s.querySelector(".rule").classList.add("in");
+      await wait(500); reveal(s);
+      await new Promise(() => {});   // hold on the last frame
+    } },
+];
+
+// ---------- player ----------
+function resetScene(s) {
+  s.classList.remove("on");
+  s.querySelectorAll(".in").forEach((el) => el.classList.remove("in"));
+  s.querySelectorAll("video").forEach((v) => { if (v !== vid) { v.pause(); v.classList.remove("show"); } });
+}
+async function goTo(i) {
+  i = Math.max(0, Math.min(SCENES.length - 1, i));
+  runId++; current = i;
+  document.querySelectorAll(".scene").forEach(resetScene);
+  if (i !== 0) vid.pause();
+  if (i > 0) $("#glow").classList.add("on");
+  const sc = SCENES[i], el = document.getElementById(sc.id);
+  el.classList.add("on");
+  $("#progress").style.width = (i / (SCENES.length - 1)) * 100 + "%";
+  try { await sc.run(el); } catch (e) { if (e === ABORT) return; console.error(e); }
+  if (i < SCENES.length - 1 && !new URLSearchParams(location.search).has("hold")) goTo(i + 1);   // ?hold = stay on one scene
+}
+function setPaused(p) {
+  paused = p; document.body.classList.toggle("paused", p);
+  document.getAnimations().forEach((a) => (p ? a.pause() : a.play()));
+  document.querySelectorAll("video").forEach((v) => { if (v.closest(".scene.on")) p ? v.pause() : v.play().catch(() => {}); });
+}
+function start() {
+  if (started) return; started = true;
+  document.body.classList.add("running");
+  $("#start").classList.remove("on");
+  const from = parseInt(new URLSearchParams(location.search).get("from") || "1", 10);
+  goTo(from - 1);
+}
+$("#start").addEventListener("click", () => { document.documentElement.requestFullscreen?.().catch(() => {}); start(); });
+addEventListener("keydown", (e) => {
+  if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); return; }
+  if (!started) { if (e.key === " " || e.key === "Enter") { e.preventDefault(); start(); } return; }
+  if (e.key === " ") { e.preventDefault(); setPaused(!paused); }
+  else if (e.key === "ArrowRight" || e.key === "PageDown") { setPaused(false); goTo(current + 1); }
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") { setPaused(false); goTo(current - 1); }
+  else if (e.key === "r" || e.key === "R") { setPaused(false); goTo(0); }
+});
+if (new URLSearchParams(location.search).has("still")) document.head.insertAdjacentHTML("beforeend", "<style>*,*::before,*::after{transition:none!important}</style>");
+if (new URLSearchParams(location.search).has("autostart")) start();   // for rehearsal / screenshots
+// preload Mark's loops so the crossfades never flash
+["neutral"].forEach((e) => { const l = document.createElement("link"); l.rel = "preload"; l.as = "video"; l.href = CONFIG.idle + e + ".mp4"; document.head.appendChild(l); });
+</script>
+</body>
+</html>
