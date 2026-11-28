@@ -4,7 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
-    "mlx-whisper>=0.4.3",
+    "httpx>=0.29.0",
+    "mlx-whisper>=0.4.3; sys_platform == 'darwin'",
+    "faster-whisper>=1.2; sys_platform == 'linux'",
+    "numpy",
+    "python-dotenv>=1.2.4",
     "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.32",
 ]

@@ -4,18 +4,27 @@ History and statistics are mock data for now; they will come from stored
 session results once the talk and results screens exist.
 """
 
+import asyncio
+import os
+import re
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+import llm
 import patient
+import persona
+import remote_stt
 import stt
 
 app = FastAPI(title="Solivea API")
+# Hosted site: recordings go to the Mac's GPU Whisper when its worker is connected (remote_stt.py).
+app.include_router(remote_stt.router)
 
 # Load Whisper in the background at startup so the first question isn't slow.
 threading.Thread(target=stt.warm_up, daemon=True).start()
@@ -26,9 +35,17 @@ async def transcribe(audio: UploadFile):
     data = await audio.read()
     if not data:
         raise HTTPException(400, "Empty audio")
-    suffix = ".mp4" if "mp4" in (audio.content_type or "") else ".webm"
-    text, ms = stt.transcribe(data, suffix)
-    return {"text": text, "ms": ms}
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(413, "Recording too long")
+    t0 = time.perf_counter()
+    remote = await remote_stt.transcribe(data)
+    if remote is not None:
+        text, _ = remote
+        engine = "mac"
+    else:
+        text, _ = await asyncio.to_thread(stt.transcribe, data)
+        engine = "server"
+    return {"text": text, "ms": round((time.perf_counter() - t0) * 1000), "engine": engine}
 
 _now = datetime.now()
 
@@ -93,7 +110,14 @@ SESSIONS = [
 
 @app.get("/api/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "llm": llm.PROVIDER, "model": llm.MODEL,
+            "stt": "mac" if remote_stt.connected() else f"server ({stt.MODEL})"}
+
+
+@app.on_event("shutdown")
+async def _close_patients():
+    for s in LIVE.values():
+        await s["llm"].close()
 
 
 @app.get("/api/history")
@@ -119,6 +143,29 @@ def stats():
 
 EXAM_SECONDS = 18 * 60
 LIVE: dict[str, dict] = {}
+# Each live session holds one Claude CLI process on the owner's subscription.
+# Cap how many can run at once and close the ones nobody talks to any more.
+MAX_LIVE = int(os.environ.get("MAX_LIVE_SESSIONS", "4"))
+IDLE_SECONDS = int(os.environ.get("SESSION_IDLE_SECONDS", "600"))
+
+
+async def _close(sid: str) -> None:
+    s = LIVE.pop(sid, None)
+    if s:
+        await s["llm"].close()
+
+
+async def _reap_idle() -> None:
+    while True:
+        await asyncio.sleep(30)
+        now = time.monotonic()
+        for sid in [k for k, s in LIVE.items() if now - s["last_active"] > IDLE_SECONDS]:
+            await _close(sid)
+
+
+@app.on_event("startup")
+async def _start_reaper():
+    asyncio.create_task(_reap_idle())
 
 
 class SessionIn(BaseModel):
@@ -128,44 +175,87 @@ class SessionIn(BaseModel):
 
 
 class TurnIn(BaseModel):
-    text: str
+    text: str = Field(max_length=2000)
     # Latest webcam reading from the browser, e.g. {"state": "tense", "eyeContact": false}.
     # Not used by the mock patient; the LLM patient will put it into its prompt.
     student: dict | None = None
 
 
 @app.post("/api/sessions")
-def create_session(body: SessionIn):
-    sid = uuid.uuid4().hex[:8]
+async def create_session(body: SessionIn):
+    if len(LIVE) >= MAX_LIVE:
+        raise HTTPException(503, "All exam rooms are busy. Please try again in a few minutes.")
+    sid = uuid.uuid4().hex
+    case = persona.load_case()
+    patient_llm = llm.PatientLLM(persona.system_prompt(case, body.difficulty))
+    await patient_llm.start()  # CLI boots while the student reads the door note
     LIVE[sid] = {
+        "case": case,
+        "llm": patient_llm,
         "id": sid,
         "mode": body.mode,
         "difficulty": body.difficulty,
         "camera": body.camera,
-        "door_note": "Man, 47, chest pain since last night",
+        "door_note": case["door_note"],
         "duration_sec": EXAM_SECONDS if body.mode == "exam" else None,
         "started_at": datetime.now().isoformat(),
         "turns": [],
         "hidden_fact_found": False,
+        "last_active": time.monotonic(),
     }
     s = LIVE[sid]
     return {k: s[k] for k in ("id", "mode", "difficulty", "door_note", "duration_sec")}
 
 
+# States from pipeline/web/src/lib/studentEmotion.ts (trained classifier). "calm" adds nothing.
+STUDENT_NOTES = {
+    "smiling": "Doctor is smiling",
+    "sad": "Doctor looks sad",
+    "anxious": "Doctor looks worried",
+    "surprised": "Doctor looks surprised",
+    "frustrated": "Doctor looks irritated",
+}
+HIDDEN_FACT = re.compile(r"(twin|brother).{0,60}heart attack|heart attack.{0,60}(twin|brother)", re.I | re.S)
+
+
+def face_note(student: dict | None) -> str:
+    """Only clear, lasting signals go to the patient; calm faces add nothing."""
+    if not student:
+        return ""
+    parts = []
+    if student.get("state") in STUDENT_NOTES:
+        parts.append(STUDENT_NOTES[student["state"]])
+    if student.get("eyeContact") is False:
+        parts.append("avoids eye contact")
+    return f"[{', '.join(parts)}] " if parts else ""
+
+
 @app.post("/api/sessions/{sid}/turn")
-def turn(sid: str, body: TurnIn):
+async def turn(sid: str, body: TurnIn):
     s = LIVE.get(sid)
     if not s:
         raise HTTPException(404, "Unknown session")
-    text, emotion, revealed = patient.reply(body.text, s["difficulty"])
+    s["last_active"] = time.monotonic()
+    case = s["case"]
+    try:
+        raw, ms = await s["llm"].ask(face_note(body.student) + body.text)
+        text, emotion = llm.parse(raw, case["emotions"], case["default_emotion"])
+        if not text:
+            raise ValueError("empty reply")
+        source = llm.PROVIDER
+    except Exception as ex:  # LLM down: keep the demo alive with the scripted patient
+        print(f"LLM failed ({ex!r}), using scripted patient")
+        text, emotion, _ = patient.reply(body.text, s["difficulty"])
+        ms, source = None, "scripted"
     s["turns"].append({"you": body.text, "patient": text, "emotion": emotion, "student": body.student})
-    s["hidden_fact_found"] |= revealed
-    return {"reply": text, "emotion": emotion}
+    s["hidden_fact_found"] |= bool(HIDDEN_FACT.search(text))
+    return {"reply": text, "emotion": emotion, "llm_ms": ms, "source": source}
 
 
 @app.post("/api/sessions/{sid}/end")
-def end_session(sid: str):
+async def end_session(sid: str):
     s = LIVE.get(sid)
     if not s:
         raise HTTPException(404, "Unknown session")
+    await _close(sid)
     return {"questions": len(s["turns"]), "hidden_fact_found": s["hidden_fact_found"]}

@@ -6,15 +6,15 @@ import {
   Keyboard,
   Mic,
   PhoneOff,
+  RotateCcw,
   ScanFace,
   SendHorizontal,
-  Square,
   Stethoscope,
   Timer,
 } from 'lucide-react'
 import { StudentEmotion } from '@pipeline/studentEmotion'
 import { PatientView, usePatientMedia } from '../components/Patient.jsx'
-import { recordUtterance, releaseMic, transcribe } from '../lib/recorder.js'
+import { recordUtterance, releaseMic, transcribe, warmMic } from '../lib/recorder.js'
 
 const STATUS_TEXT = {
   connecting: 'Patient is coming in…',
@@ -31,19 +31,73 @@ function formatTime(sec) {
 }
 
 /** Webcam self-view. Expressions are read on this device (MediaPipe) and only a label is kept. */
+const READING_TEXT = {
+  calibrating: 'Learning your resting face…',
+  no_face: 'No face found',
+  calm: 'Calm',
+  smiling: 'Smiling',
+  sad: 'Sad',
+  anxious: 'Worried',
+  surprised: 'Surprised',
+  frustrated: 'Irritated',
+}
+
 function SelfView({ onReading, onError }) {
   const videoRef = useRef(null)
+  const seRef = useRef(null)
+  const [reading, setReading] = useState(null)
   useEffect(() => {
-    const se = new StudentEmotion((r) => onReading(r))
-    se.start(videoRef.current).catch(() => onError())
-    return () => se.stop()
+    // Start on the next tick: React dev mode mounts effects twice, and two starts racing on the
+    // same <video> abort each other's play() ("fetching process ... aborted").
+    let cancelled = false
+    let se = null
+    const timer = setTimeout(() => {
+      se = new StudentEmotion((r) => {
+        if (cancelled) return
+        setReading(r)
+        onReading(r)
+      })
+      seRef.current = se
+      se.start(videoRef.current)
+        .then(() => cancelled && se.stop()) // unmounted while starting: release the camera
+        .catch((e) => {
+          if (cancelled || e?.name === 'AbortError') return
+          onError(e)
+        })
+    }, 0)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      se?.stop()
+      seRef.current = null
+    }
   }, [onReading, onError])
+  // Re-learn the resting face, e.g. after moving or a change in lighting.
+  const recalibrate = () => {
+    seRef.current?.recalibrate()
+    setReading((r) => (r ? { ...r, state: 'calibrating' } : r))
+  }
+  const face = reading && !['calibrating', 'no_face'].includes(reading.state)
   return (
     <div className="selfview">
       <video ref={videoRef} autoPlay playsInline muted />
       <span className="selfview-tag">
-        <ScanFace size={13} /> On this device
+        <ScanFace size={13} />
+        {!reading
+          ? 'Starting camera…'
+          : READING_TEXT[reading.state] ?? reading.state}
+        {face && (reading.eyeContact ? ' · eye contact' : ' · looking away')}
       </span>
+      {reading && (
+        <button
+          className="selfview-recal"
+          onClick={recalibrate}
+          title="Recalibrate: look at the screen with a relaxed face for 3 seconds"
+          aria-label="Recalibrate expression reading"
+        >
+          <RotateCcw size={13} />
+        </button>
+      )}
     </div>
   )
 }
@@ -73,7 +127,19 @@ export default function TalkScreen({ config, onEnd }) {
   const studentRef = useRef(null)
   const transcriptEndRef = useRef(null)
 
-  const cameraFailed = useCallback(() => setCameraOn(false), [])
+  const cameraFailed = useCallback((e) => {
+    setCameraOn(false)
+    studentRef.current = null
+    console.error('Expression reading failed:', e)
+    const name = e?.name
+    let msg
+    if (name === 'NotAllowedError') msg = 'Camera blocked. Allow it in the browser (camera icon in the address bar), then click the face icon again.'
+    else if (name === 'NotReadableError') msg = 'Camera is busy. Close other apps using it (Zoom, FaceTime, Photo Booth), then try again.'
+    else if (name === 'NotFoundError') msg = 'No camera found.'
+    else if (e instanceof Event) msg = 'Could not load the face model files (/mediapipe). Reload the page.'
+    else msg = `Could not start expression reading: ${e?.message || name || e}`
+    setError(msg)
+  }, [])
   const onStudent = useCallback((r) => {
     studentRef.current = { state: r.state, eyeContact: r.eyeContact }
   }, [])
@@ -179,25 +245,27 @@ export default function TalkScreen({ config, onEnd }) {
     [session, say],
   )
 
-  const toggleMic = async () => {
-    if (!session) return
-    unlock()
-    if (state === 'listening') {
-      recRef.current?.stop()
-      return
-    }
+  // Push-to-talk: hold Space (or the mic button) while you speak, release to send at once.
+  const holdRef = useRef(false)
+
+  const startTalk = async () => {
+    if (!session || holdRef.current) return
     if (state === 'thinking' || state === 'transcribing') return
+    holdRef.current = true
+    unlock()
     // Interrupting the patient is allowed, like in a real conversation.
     if (state === 'speaking') stopVoice()
     setError('')
     setInterim('')
     setState('listening')
     try {
-      recRef.current = await recordUtterance({
+      const rec = await recordUtterance({
+        autoStop: false,
         onLevel: setLevel,
         onDone: async (blob) => {
           recRef.current = null
           if (!blob) {
+            setError("I didn't hear anything. Hold Space and speak.")
             setState('idle')
             return
           }
@@ -205,7 +273,7 @@ export default function TalkScreen({ config, onEnd }) {
           try {
             const { text, ms } = await transcribe(blob)
             if (!text) {
-              setError("Didn't catch that. Try again.")
+              setError("Didn't catch that. Hold Space while you speak.")
               setState('idle')
               return
             }
@@ -216,21 +284,48 @@ export default function TalkScreen({ config, onEnd }) {
           }
         },
       })
+      recRef.current = rec
+      if (!holdRef.current) rec.stop() // released before the mic was ready
     } catch {
+      holdRef.current = false
       setError('Microphone blocked. Allow it, or type instead.')
       setState('idle')
     }
   }
 
-  // Space bar toggles the microphone when not typing.
+  const stopTalk = () => {
+    if (!holdRef.current) return
+    holdRef.current = false
+    recRef.current?.stop()
+  }
+
+  // Open the mic once the session starts, so the first press doesn't lose your first word.
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.code !== 'Space' || e.target.closest('input, textarea, button')) return
-      e.preventDefault()
-      toggleMic()
+    if (session) warmMic().catch(() => {})
+  }, [session])
+
+  // Hold Space to talk (anywhere except text fields).
+  useEffect(() => {
+    const typingTarget = (e) => e.target?.closest?.('input, textarea')
+    const down = (e) => {
+      if (e.code !== 'Space' || typingTarget(e)) return
+      e.preventDefault() // also stops Space from "clicking" a focused button
+      if (!e.repeat) startTalk()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const up = (e) => {
+      if (e.code !== 'Space' || typingTarget(e)) return
+      e.preventDefault()
+      stopTalk()
+    }
+    const blur = () => stopTalk() // window lost focus while holding
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+    }
   })
 
   const lastPatient = [...transcript].reverse().find((m) => m.who === 'patient')
@@ -352,20 +447,34 @@ export default function TalkScreen({ config, onEnd }) {
           <button
             className={`mic-btn ${state}`}
             style={{ '--level': level }}
-            onClick={toggleMic}
+            onPointerDown={(e) => {
+              e.preventDefault()
+              e.currentTarget.setPointerCapture?.(e.pointerId)
+              startTalk()
+            }}
+            onPointerUp={stopTalk}
+            onPointerCancel={stopTalk}
+            onContextMenu={(e) => e.preventDefault()}
             disabled={busy}
-            aria-label={state === 'listening' ? 'Stop and send' : 'Start talking'}
-            title="Tap or press Space, then just speak. It sends when you pause."
+            aria-label="Hold to talk"
+            title="Hold Space (or this button) while you speak. Release to send."
           >
-            {state === 'listening' ? <Square size={26} fill="currentColor" /> : <Mic size={30} />}
+            <Mic size={30} />
           </button>
 
-          <span
-            className={`icon-btn round static ${cameraOn ? 'active' : ''}`}
-            title={cameraOn ? 'Expression reading on' : 'Expression reading off'}
+          <button
+            className={`icon-btn round ${cameraOn ? 'active' : ''}`}
+            onClick={() => {
+              if (cameraOn) studentRef.current = null
+              setError('')
+              setCameraOn((c) => !c)
+            }}
+            aria-pressed={cameraOn}
+            aria-label="Read my facial expressions"
+            title={cameraOn ? 'Expression reading on (click to turn off)' : 'Expression reading off (click to turn on)'}
           >
             <ScanFace size={20} />
-          </span>
+          </button>
         </div>
 
         {typing && (
@@ -392,7 +501,7 @@ export default function TalkScreen({ config, onEnd }) {
         )}
 
         <p className="controls-hint">
-          Tap the mic or press Space, then speak. It sends when you pause.
+          Hold <kbd>Space</kbd> while you speak, release to send.
           {timing && (
             <span className="latency" title="Speech recognition · patient reply · voice start">
               {timing.stt !== null && `hear ${(timing.stt / 1000).toFixed(1)}s · `}

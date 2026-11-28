@@ -19,10 +19,11 @@ export default defineConfig({
     proxy: {
       '/api': 'http://localhost:8000',
       // Media server (pipeline/server/app.py): patient voice + face.
-      '/media': 'http://127.0.0.1:8100',
-      '/faces': 'http://127.0.0.1:8100',
-      '/idle': 'http://127.0.0.1:8100',
-      '/ws': { target: 'ws://127.0.0.1:8100', ws: true },
+      // Trailing slash: '/media' alone would also catch /mediapipe (face model files).
+      '/media/': 'http://127.0.0.1:8100',
+      '/faces/': 'http://127.0.0.1:8100',
+      '/idle/': 'http://127.0.0.1:8100',
+      '/ws/': { target: 'ws://127.0.0.1:8100', ws: true },
     },
   },
 })

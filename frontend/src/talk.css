@@ -985,3 +985,44 @@
   background: var(--teal);
   opacity: 0.6;
 }
+
+.controls-hint kbd {
+  padding: 1px 6px;
+  border: 1px solid #d6dde3;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.mic-btn {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.selfview-recal {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: white;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.selfview-recal:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.65);
+}
