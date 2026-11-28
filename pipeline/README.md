@@ -86,6 +86,12 @@ ssh nc-9-3-3 'bash /var/tmp/toyi_solivea/pipeline/render/serve_public.sh stop'  
   needs a named tunnel on a Cloudflare account with a domain.
 - Several media servers can stay connected at once. The GPU renders one utterance at a time, and **the latest
   speaker gets the face**: the earlier turn gets `video_lost` and finishes voice-only.
+  - This also applies between two tabs or sessions on the same media server.
+  - The superseded turn's remaining audio is no longer fed to the renderer. Before, it got mixed into the new
+    speaker's lip motion.
+  - The page then dissolves to the moving idle loop instead of a frozen still.
+  - If several people test at once, the "mouth stopped moving" moments are this. A second renderer (another
+    lab 5090) would let two people get the face at the same time.
 
 ### B. Media server on your laptop (everyone)
 

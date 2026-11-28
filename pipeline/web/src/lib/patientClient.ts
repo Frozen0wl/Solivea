@@ -43,6 +43,8 @@ export type PatientEvents = {
   speaking: (speaking: boolean) => void
   turnEnd: (t: { turn: number; interrupted: boolean; metrics: TurnMetrics }) => void
   error: (msg: string) => void
+  /** live frames stopped mid-turn (renderer taken by another speaker, or down); audio continues */
+  videoLost: (t: { turn: number }) => void
 }
 
 const AUDIO = 1
@@ -73,7 +75,17 @@ export class PatientClient {
   private turnSeq = 0
   private cur?: Turn
   private sources = new Set<AudioBufferSourceNode>()
-  private handlers: Partial<PatientEvents> = {}
+  private primary: Partial<PatientEvents> = {}  // set by on(): one per event, replaced on re-register
+  private listeners: { [K in keyof PatientEvents]?: PatientEvents[K][] } = {}  // added by listen()
+  /** dispatch: the primary handler, then extra listeners */
+  private handlers = new Proxy({} as Partial<PatientEvents>, {
+    get: (_t, k: string) => {
+      const p = this.primary[k as keyof PatientEvents] as ((...a: unknown[]) => void) | undefined
+      const ls = (this.listeners[k as keyof PatientEvents] ?? []) as ((...a: unknown[]) => void)[]
+      if (!p && !ls.length) return undefined
+      return (...a: unknown[]) => { p?.(...a); ls.forEach((f) => f(...a)) }
+    },
+  })
   private raf = 0
   private canvas?: HTMLCanvasElement
   private speaking = false
@@ -87,9 +99,22 @@ export class PatientClient {
     this.url = url
   }
 
+  /** Set the app's handler for an event (replaces a previous one, so re-running a React effect is safe). */
   on<K extends keyof PatientEvents>(k: K, fn: PatientEvents[K]) {
-    this.handlers[k] = fn
+    this.primary[k] = fn
     return this
+  }
+
+  /** Add an extra listener (e.g. AvatarStage) alongside the app's handler; remove it with unlisten(). */
+  listen<K extends keyof PatientEvents>(k: K, fn: PatientEvents[K]) {
+    const ls = (this.listeners[k] ?? []) as PatientEvents[K][]
+    ls.push(fn)
+    this.listeners[k] = ls as never
+    return this
+  }
+
+  unlisten<K extends keyof PatientEvents>(k: K, fn: PatientEvents[K]) {
+    this.listeners[k] = (this.listeners[k] ?? []).filter((f) => f !== fn) as never
   }
 
   attachCanvas(c: HTMLCanvasElement | null) {
@@ -252,6 +277,7 @@ export class PatientClient {
 
   /** Renderer gone (down or taken by another user): show the still/idle image, keep the audio. */
   private dropVideo(t: Turn) {
+    if (t.video) this.handlers.videoLost?.({ turn: t.turn })
     t.video = false
     t.frames.forEach((bmp) => bmp.close())
     t.frames.clear()

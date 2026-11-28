@@ -577,7 +577,9 @@ async def serve(r: Renderer, host: str, port: int, token: str = ""):
                         r.pose.set_live(m)
                 elif typ == "start":
                     prev, prev_utt = st["owner"], st["utt"]
-                    if prev is not None and prev is not ws and st["live"] is not None:
+                    # tell whoever owned the live utterance (another client, or another session of the same
+                    # media server) that it lost the face, so it can finish voice-only instead of freezing
+                    if prev is not None and st["live"] is not None and (prev is not ws or prev_utt != int(m["utt"])):
                         await send(prev, json.dumps({"type": "preempted", "utt": prev_utt}))
                     await stop_current()
                     tok = object()

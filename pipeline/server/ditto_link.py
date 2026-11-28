@@ -30,6 +30,7 @@ class DittoLink:
         self._rs: soxr.ResampleStream | None = None
         self._task: asyncio.Task | None = None
         self._pending: dict[str, asyncio.Future] = {}
+        self.current_utt: int | None = None  # utterance that owns the renderer stream from this server
         self._req = itertools.count(1)
         self.on_connect: Callable[[], Awaitable[None]] | None = None
 
@@ -120,6 +121,7 @@ class DittoLink:
 
     # -- utterances --
     async def begin(self, utt: int, face: str, emo, pose: list[dict] | None = None) -> bool:
+        self.current_utt = utt
         self._rs = soxr.ResampleStream(24000, 16000, 1, dtype="float32")
         msg = {"type": "start", "utt": utt, "face": face, "emo": list(emo)}
         if pose:
@@ -130,14 +132,17 @@ class DittoLink:
         """Live head/gaze target for the current utterance (frames not yet rendered)."""
         await self._send(json.dumps({"type": "pose", **target}))
 
-    async def feed(self, pcm24k: np.ndarray):
-        if self._rs is None:
+    async def feed(self, pcm24k: np.ndarray, utt: int | None = None):
+        # several sessions share this link: audio of a superseded utterance must not reach the renderer
+        if self._rs is None or (utt is not None and utt != self.current_utt):
             return
         pcm16 = self._rs.resample_chunk(pcm24k)
         if len(pcm16):
             await self._send(pcm16.astype("<f4").tobytes())
 
-    async def end(self):
+    async def end(self, utt: int | None = None):
+        if utt is not None and utt != self.current_utt:
+            return
         if self._rs is not None:
             tail = self._rs.resample_chunk(np.zeros(0, np.float32), last=True)
             if len(tail):
@@ -145,6 +150,8 @@ class DittoLink:
             self._rs = None
         await self._send(json.dumps({"type": "end"}))
 
-    async def interrupt(self):
+    async def interrupt(self, utt: int | None = None):
+        if utt is not None and utt != self.current_utt:
+            return  # someone else's utterance is live now; leave it alone
         self._rs = None
         await self._send(json.dumps({"type": "interrupt"}))

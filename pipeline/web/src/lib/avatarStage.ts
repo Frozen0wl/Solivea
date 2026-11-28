@@ -27,6 +27,8 @@ export class AvatarStage {
   private liveVideo = false
   private fadeMs: number
   private fadeTimer = 0
+  private turnHasVideo = true
+  private unsub: () => void
 
   constructor(client: PatientClient, opts: { fadeMs?: number } = {}) {
     this.fadeMs = opts.fadeMs ?? 350
@@ -50,6 +52,15 @@ export class AvatarStage {
     this.img.alt = 'Patient'
     this.el.append(this.img, this.idle, this.next, this.live, this.fade)
     client.attachCanvas(this.live)
+    // live frames gone mid-turn (another speaker took the shared renderer, or it went down):
+    // show the moving idle loop instead of a frozen still; next turn starts with video again
+    const onLost = () => {
+      this.turnHasVideo = false
+      if (this.speaking) this.dissolve(() => this.layout())
+    }
+    const onStart = (t: { video: boolean }) => { this.turnHasVideo = t.video }
+    client.listen('videoLost', onLost).listen('turnStart', onStart)
+    this.unsub = () => { client.unlisten('videoLost', onLost); client.unlisten('turnStart', onStart) }
   }
 
   /** The face/idle loop for the current emotion. Shown immediately the first time, otherwise staged
@@ -80,16 +91,23 @@ export class AvatarStage {
     this.speaking = on
     this.dissolve(() => {
       if (on && this.staged) this.apply(this.staged)
-      this.live.style.opacity = on && this.liveVideo ? '1' : '0'
-      this.idle.style.opacity = !on || !this.liveVideo ? (this.idle.src ? '1' : '0') : '0'
-      if (!on && this.idle.src) {
-        this.idle.currentTime = 0
-        this.idle.play().catch(() => {})
-      }
+      this.layout(!on)
     })
   }
 
+  /** which layer shows: live frames while speaking with video, otherwise the (playing) idle loop */
+  private layout(restartIdle = false) {
+    const live = this.speaking && this.liveVideo && this.turnHasVideo
+    this.live.style.opacity = live ? '1' : '0'
+    this.idle.style.opacity = !live && this.idle.src ? '1' : '0'
+    if (!live && this.idle.src) {
+      if (restartIdle) this.idle.currentTime = 0
+      this.idle.play().catch(() => {})
+    }
+  }
+
   destroy() {
+    this.unsub()
     clearTimeout(this.fadeTimer)
     this.el.remove()
   }

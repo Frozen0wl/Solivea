@@ -457,9 +457,9 @@ class Session:
                     log.debug("turn %s +%.0fms audio=%.2fs", turn, (time.perf_counter() - self.metrics["_t0"]) * 1000, audio_s)
                     await self.send_bytes(AUDIO + pcm.astype("<f4").tobytes())
                     if video:
-                        await ditto.feed(pcm)
+                        await ditto.feed(pcm, self.ditto_utt)
             if video:
-                await ditto.end()
+                await ditto.end(self.ditto_utt)
                 try:
                     await asyncio.wait_for(self.video_done.wait(), timeout=audio_s + 5)
                 except asyncio.TimeoutError:
@@ -473,7 +473,7 @@ class Session:
         except Exception as ex:  # noqa: BLE001
             log.exception("turn %s failed", turn)
             if video:
-                await ditto.interrupt()
+                await ditto.interrupt(self.ditto_utt)
             await self.send_json({"type": "error", "msg": str(ex)})
             await self.send_json({"type": "turn_end", "turn": turn, "interrupted": True,
                                   "metrics": {"error": str(ex)[:200]}})
@@ -487,7 +487,7 @@ class Session:
             return
         self.cancelled = True
         self.worker.cancel()
-        await ditto.interrupt()
+        await ditto.interrupt(self.ditto_utt)
         self.segments = None
         if not silent:
             await self.send_json({"type": "turn_end", "turn": self.turn, "interrupted": True, "metrics": {}})
