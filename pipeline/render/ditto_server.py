@@ -51,7 +51,55 @@ import onnxruntime as ort  # noqa: E402
 ort.preload_dlls()  # CUDA 12 libs from the torch wheels
 
 import cv2  # noqa: E402
+import core.atomic_components.motion_stitch as _ms  # noqa: E402
 import stream_pipeline_online as spo  # noqa: E402
+
+_LIP = np.zeros((21, 3), np.float32)
+_LIP[[6, 12, 14, 17, 19, 20]] = 1  # Ditto's lip keypoints (from its own ctrl_vad)
+_LIP = _LIP.reshape(1, -1)
+
+
+def _ctrl_vad_lips(x_d_info, dst, alpha):
+    """Ditto's ctrl_vad computes a lip-only mask but then blends the *whole* expression toward the photo
+    (killing blinks, gaze and emotion in pauses). Blend only the lips: alpha=1 -> driven by speech,
+    alpha=0 -> the photo's (closed) mouth."""
+    a = _LIP * alpha + (1 - _LIP)
+    x_d_info["exp"] = x_d_info["exp"] * a + dst["exp"] * (1 - a)
+    return x_d_info
+
+
+_ms.ctrl_vad = _ctrl_vad_lips
+
+
+class LipGate:
+    """Per-frame voice activity from the utterance audio -> how much the lips follow the speech model.
+    Frame i covers audio samples [i*640, (i+1)*640) at 16 kHz. Audio arrives before its frames are
+    generated, so the gate can open slightly *before* a sound (look-ahead) and close after it."""
+
+    OPEN_AHEAD, HOLD = 1, 3   # frames: open 40 ms before speech, keep open 120 ms after
+
+    def __init__(self):
+        self.rms: list[float] = []
+        self.rest = np.zeros(0, np.float32)
+        self.peak = 0.0
+        self.cur = 0.0
+
+    def feed(self, pcm: np.ndarray):
+        x = np.concatenate([self.rest, pcm])
+        n = len(x) // 640
+        for k in range(n):
+            r = float(np.sqrt(np.mean(x[k * 640:(k + 1) * 640] ** 2)))
+            self.rms.append(r)
+            self.peak = max(self.peak, r)
+        self.rest = x[n * 640:]
+
+    def _speech(self, k: int) -> bool:
+        return 0 <= k < len(self.rms) and self.rms[k] > max(0.01, 0.1 * self.peak)
+
+    def __call__(self, fid: int) -> float:
+        target = 1.0 if any(self._speech(k) for k in range(fid - self.HOLD, fid + self.OPEN_AHEAD + 1)) else 0.0
+        self.cur += (target - self.cur) * (0.6 if target > self.cur else 0.35)  # open fast, close a bit softer
+        return self.cur
 
 HEADER = struct.Struct("<IId")
 SR = 16000
@@ -129,6 +177,7 @@ class PoseCtrl:
         self.cur = {k: 0.0 for k in POSE_KEYS}
         self.alpha = float(1 - np.exp(-0.04 / max(tau_s, 0.04)))
         self.live: dict | None = None
+        self.lips: LipGate | None = None
         self.turn: dict[int, float] = {}  # frame -> how far from the photo's pose (drives sharpening)
 
     def set_live(self, target: dict):
@@ -149,6 +198,10 @@ class PoseCtrl:
         self.turn[fid] = max(abs(c["yaw"]), 1.4 * abs(c["pitch"]), 1.2 * abs(c["roll"]))
         self.turn.pop(fid - 200, None)
         out = {"delta_pitch": BASE_PITCH + c["pitch"], "delta_yaw": c["yaw"], "delta_roll": c["roll"]}
+        if self.lips is not None:
+            a = self.lips(fid)
+            if a < 0.999:
+                out["vad_alpha"] = a  # mouth closes to the photo's in pauses (patched ctrl_vad: lips only)
         if abs(c["gaze_x"]) > 0.05 or abs(c["gaze_y"]) > 0.05:
             d = np.zeros((1, 63), np.float32)  # same keypoints/scales as Ditto's own _eye_delta
             dx, dy = c["gaze_x"], c["gaze_y"]
@@ -245,12 +298,14 @@ class FaceRestorer:
 
 class Renderer:
     def __init__(self, out_size: int, jpeg_q: int, sharpen_base: float = 0.6, sharpen_per_deg: float = 0.017,
-                 restore: float = 0.0):
+                 restore: float = 0.0, lip_gate: bool = True):
         t = time.perf_counter()
         self.sdk = spo.StreamSDK("./checkpoints/ditto_cfg/v0.4_hubert_cfg_pytorch.pkl",
                                  "./checkpoints/ditto_pytorch")
         self.out_size, self.jpeg_q = out_size, jpeg_q
         self.sharpen_base, self.sharpen_per_deg = sharpen_base, sharpen_per_deg
+        self.lip_gate = lip_gate
+        self.lips = None
         self.restorer = FaceRestorer(restore) if restore > 0 else None
         self.post = concurrent.futures.ThreadPoolExecutor(2)  # restore/sharpen/encode off Ditto's writer thread
         self.post_futs: list = []
@@ -350,6 +405,8 @@ class Renderer:
         self.sdk.setup(src, "/tmp/unused.mp4", emo=emo_arg, **ONLINE_KW)
         # head pose / gaze: Ditto asks for per-frame control kwargs in order, from its motion thread
         self.pose = PoseCtrl(pose)
+        self.lips = LipGate() if self.lip_gate else None
+        self.pose.lips = self.lips
         self.sdk._get_ctrl_info = self.pose
         self.frame_idx = 0
 
@@ -386,6 +443,8 @@ class Renderer:
     def feed(self, pcm: np.ndarray):
         if not self.active:
             return
+        if self.lips is not None:
+            self.lips.feed(pcm)  # before run_chunk: frames are generated only after their audio
         self.buf = np.concatenate([self.buf, pcm])
         while self.pos + SPLIT <= len(self.buf):
             self.sdk.run_chunk(self.buf[self.pos:self.pos + SPLIT], CHUNK)
@@ -559,11 +618,12 @@ def main():
     ap.add_argument("--size", type=int, default=512)
     ap.add_argument("--jpeg-q", type=int, default=92)
     ap.add_argument("--sharpen", type=float, default=0.6, help="unsharp amount at rest (0 = off); grows with head turn")
+    ap.add_argument("--no-lip-gate", action="store_true", help="let lips follow the model in pauses too")
     ap.add_argument("--restore", type=float, default=float(os.environ.get("DITTO_RESTORE", "0")),
                     help="GFPGAN face restoration weight 0..1 (0 = off; needs gfpgan, see ops/setup_render_box.sh)")
     a = ap.parse_args()
     token = os.environ.get("DITTO_TOKEN", "")  # set by render/serve_public.sh; required when exposed
-    r = Renderer(a.size, a.jpeg_q, sharpen_base=a.sharpen, restore=a.restore)
+    r = Renderer(a.size, a.jpeg_q, sharpen_base=a.sharpen, restore=a.restore, lip_gate=not a.no_lip_gate)
     r.warm()
     asyncio.run(serve(r, a.host, a.port, token))
 

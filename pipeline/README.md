@@ -264,6 +264,16 @@ p.client.setPose('tilt_right')  /  p.client.setPose({ yaw: 10, roll: -6 })   // 
   Tune with `ditto_server.py --sharpen` (0 = off) and `--jpeg-q`.
 - Presets keep head angles moderate (yaw 18°, pitch 11°, roll 11°) and let the eyes carry the rest of the
   look. Past ~25° yaw, the far side of the face starts to look painted-on even when sharpened.
+- **Mouth at rest:** Ditto's speech model keeps the lips slightly parted in silence, so the mouth started open
+  and hung open in pauses.
+  - **Fix:** a per-frame voice-activity gate from the utterance audio pulls only the lip keypoints back to the
+    photo's closed mouth in silence. It opens 40 ms before a sound and closes 120 ms after.
+  - **Also fixed:** Ditto's own `ctrl_vad` computed a lip mask but blended the whole face, which would also
+    freeze blinks and emotion in pauses.
+  - **Measured on Markus:** first frames 0.044 → 0.001 (lip gap / face height); pauses 0.012 → 0.002; speech
+    unchanged (0.058). Mouth/loudness correlation went from 0.55 to 0.61.
+  - Idle loops were re-baked with it, so the face between turns also has a closed mouth.
+  - `--no-lip-gate` turns it off.
 - **Face restoration (on by default on the box):** GFPGAN v1.4 (Apache-2.0) re-synthesizes eye, skin and hair
   detail on every frame, after Ditto. Higher-resolution source photos alone don't help the face, because Ditto
   always renders the face region through a 512 px decoder (about 220 px of face height); this is the "upscale"
