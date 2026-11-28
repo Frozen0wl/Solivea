@@ -423,6 +423,25 @@ export default function SessionEnd({ summary, onHome, onRetry }) {
         </div>
         <div className="col">
           {r.communication?.length > 0 && <Communication items={r.communication} />}
+          {r.examinations?.length > 0 && (
+            <section className="panel">
+              <header className="panel-head">
+                <h3>
+                  <Stethoscope size={18} /> Examinations
+                </h3>
+              </header>
+              <ul className="measured">
+                {r.examinations.map((x, i) => (
+                  <li key={i}>
+                    <span>
+                      {x.label} · turn {x.turn}
+                    </span>
+                    <strong>{x.reading}</strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <MoodCurve mood={r.mood} />
           <Nonverbal data={r.nonverbal} />
           {r.notes && (

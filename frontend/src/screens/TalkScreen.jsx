@@ -17,6 +17,7 @@ import {
 import { StudentEmotion } from '@pipeline/studentEmotion'
 import { PatientView, usePatientMedia } from '../components/Patient.jsx'
 import Subtitles from '../components/Subtitles.jsx'
+import ExamTools from '../components/ExamTools.jsx'
 import { recordUtterance, releaseMic, transcribe, warmMic } from '../lib/recorder.js'
 import { getDeviceId } from '../lib/device.js'
 
@@ -124,6 +125,10 @@ export default function TalkScreen({ config, onEnd }) {
   const [draft, setDraft] = useState('')
   const [notes, setNotes] = useState('')
   const [tab, setTab] = useState('transcript')
+  // bedside tools (backend /api/tools) and what was measured so far (Background tab, reading card)
+  const [toolList, setToolList] = useState({ tools: [], abdomen_regions: [] })
+  const [readings, setReadings] = useState([])
+  const [readingCard, setReadingCard] = useState(null)
   // transcript/notes panel: open on wide screens, hidden on smaller ones so the patient gets the room
   const [sideOpen, setSideOpen] = useState(() => window.innerWidth >= 1200)
   const [remaining, setRemaining] = useState(null)
@@ -138,6 +143,20 @@ export default function TalkScreen({ config, onEnd }) {
   const recRef = useRef(null)
   const studentRef = useRef(null)
   const transcriptEndRef = useRef(null)
+
+  useEffect(() => {
+    fetch('/api/tools')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setToolList(d))
+      .catch(() => {})
+  }, [])
+
+  // the reading card in the picture fades after a while
+  useEffect(() => {
+    if (!readingCard) return
+    const t = setTimeout(() => setReadingCard(null), 8000)
+    return () => clearTimeout(t)
+  }, [readingCard])
 
   const cameraFailed = useCallback((e) => {
     setCameraOn(false)
@@ -275,6 +294,57 @@ export default function TalkScreen({ config, onEnd }) {
     [session, say],
   )
 
+  // Examine with a bedside tool: the reading goes on screen (card, transcript, Background tab);
+  // the patient only reacts to how it feels and never says the number.
+  const examine = useCallback(
+    async (tool, region) => {
+      if (!session) return
+      unlock()
+      if (state === 'speaking') stopVoice()
+      const t = toolList.tools.find((x) => x.id === tool)
+      const r = toolList.abdomen_regions.find((x) => x.id === region)
+      const pending = r ? `Pressing on the belly, ${r.label}` : t?.label || tool
+      setError('')
+      setTranscript((tr) => [...tr, { who: 'you', text: pending, tool: true }])
+      setState('thinking')
+      const t0 = performance.now()
+      try {
+        const res = await fetch(`/api/sessions/${session.id}/tool`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tool, ...(region ? { region } : {}), student: studentRef.current }),
+        })
+        if (!res.ok) throw new Error()
+        const d = await res.json()
+        const replyMs = performance.now() - t0
+        const label = d.label || pending
+        setTranscript((tr) => {
+          const copy = [...tr]
+          const i = copy.length - 1
+          if (copy[i]?.tool) copy[i] = { ...copy[i], text: label, reading: d.reading }
+          return [...copy, { who: 'patient', text: d.reply }]
+        })
+        if (d.reading) {
+          setReadings((rs) => [...rs, { label, reading: d.reading, tool, region, at: Date.now() }])
+          setReadingCard({ label, reading: d.reading, key: Date.now() })
+        }
+        say(d.reply, d.emotion, {
+          pose: d.pose,
+          onStart: () => {
+            setState('speaking')
+            setTiming({ stt: null, reply: replyMs, voice: performance.now() - t0 - replyMs })
+          },
+          onEnd: () => setState((st) => (st === 'speaking' ? 'idle' : st)),
+        })
+      } catch {
+        setError('That examination did not work. Try again.')
+        setState('idle')
+      }
+    },
+    [session, state, toolList, say, stopVoice, unlock],
+  )
+  const usedTools = new Set(readings.map((r) => (r.region ? `abdomen:${r.region}` : r.tool)))
+
   // Push-to-talk: hold Space (or the mic button) while you speak, release to send at once.
   const holdRef = useRef(false)
 
@@ -367,7 +437,8 @@ export default function TalkScreen({ config, onEnd }) {
   // question while he thinks, otherwise nothing (status pill says whose turn it is).
   let subtitle = null
   if (state === 'transcribing') subtitle = <p className="subtitle you">…</p>
-  else if (state === 'thinking' && lastYou) subtitle = <p className="subtitle you">“{lastYou.text}”</p>
+  else if (state === 'thinking' && lastYou)
+    subtitle = <p className="subtitle you">{lastYou.tool ? `${lastYou.text}…` : `“${lastYou.text}”`}</p>
   else if ((state === 'speaking' || state === 'idle') && lastPatient)
     subtitle = <Subtitles text={lastPatient.text} speaking={state === 'speaking'} />
   else if (state === 'idle' && !lastPatient) subtitle = <p className="subtitle hint">Greet your patient to begin.</p>
@@ -424,6 +495,12 @@ export default function TalkScreen({ config, onEnd }) {
                 <i aria-hidden="true" />
                 {STATUS_TEXT[state]}
               </span>
+              {readingCard && (
+                <div className="reading-card" key={readingCard.key} role="status">
+                  <span>{readingCard.label}</span>
+                  <strong>{readingCard.reading}</strong>
+                </div>
+              )}
               <div className={`subtitles ${captionsOn ? '' : 'off'}`} aria-live="polite">
                 {subtitle}
               </div>
@@ -451,19 +528,75 @@ export default function TalkScreen({ config, onEnd }) {
             >
               Notes
             </button>
+            <button
+              role="tab"
+              aria-selected={tab === 'background'}
+              className={tab === 'background' ? 'on' : ''}
+              onClick={() => setTab('background')}
+            >
+              Background
+            </button>
           </div>
           {tab === 'transcript' ? (
             <div className="transcript">
               {transcript.length === 0 && (
                 <p className="empty">The conversation will appear here.</p>
               )}
-              {transcript.map((m, i) => (
-                <div key={i} className={`bubble ${m.who}`}>
-                  <span className="who">{m.who === 'you' ? 'You' : 'Patient'}</span>
-                  {m.text}
-                </div>
-              ))}
+              {transcript.map((m, i) =>
+                m.tool ? (
+                  <div key={i} className="exam-line">
+                    <span className="who">Examination</span>
+                    <strong>{m.text}</strong>
+                    {m.reading && <span>{m.reading}</span>}
+                  </div>
+                ) : (
+                  <div key={i} className={`bubble ${m.who}`}>
+                    <span className="who">{m.who === 'you' ? 'You' : 'Patient'}</span>
+                    {m.text}
+                  </div>
+                ),
+              )}
               <div ref={transcriptEndRef} />
+            </div>
+          ) : tab === 'background' ? (
+            <div className="background">
+              <h4>Reception form</h4>
+              {session?.sheet ? (
+                <dl className="sheet">
+                  {config.mode === 'practice' && config.title && (
+                    <>
+                      <dt>Case</dt>
+                      <dd>{config.title}</dd>
+                    </>
+                  )}
+                  <dt>Name</dt>
+                  <dd>{session.sheet.name}</dd>
+                  <dt>Born</dt>
+                  <dd>
+                    {session.sheet.date_of_birth}
+                    {session.sheet.age != null && ` (${session.sheet.age})`}
+                  </dd>
+                  <dt>Sex</dt>
+                  <dd className="cap">{session.sheet.sex}</dd>
+                  <dt>Reason for visit</dt>
+                  <dd>{session.sheet.reason_for_visit}</dd>
+                </dl>
+              ) : (
+                <p className="empty">{session?.door_note || '…'}</p>
+              )}
+              <h4>Measured</h4>
+              {readings.length === 0 ? (
+                <p className="sub">Nothing yet. Use the stethoscope button to examine the patient.</p>
+              ) : (
+                <ul className="measured">
+                  {readings.map((r, i) => (
+                    <li key={i}>
+                      <span>{r.label}</span>
+                      <strong>{r.reading}</strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ) : (
             <textarea
@@ -478,6 +611,13 @@ export default function TalkScreen({ config, onEnd }) {
 
       <footer className="talk-controls">
         <div className="controls-row">
+          <ExamTools
+            tools={toolList.tools}
+            regions={toolList.abdomen_regions}
+            disabled={!session || state === 'thinking' || state === 'transcribing' || state === 'listening'}
+            onUse={examine}
+            used={usedTools}
+          />
           <button
             className={`icon-btn round ${typing ? 'active' : ''}`}
             onClick={() => setTyping((t) => !t)}
