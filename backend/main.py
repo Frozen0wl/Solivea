@@ -228,6 +228,15 @@ async def turn(sid: str, body: TurnIn):
     return {"reply": text, "emotion": emotion, "pose": pose, "llm_ms": ms, "source": source}
 
 
+@app.post("/api/sessions/{sid}/abandon")
+async def abandon_session(sid: str):
+    """The talk screen closed without "End" (reload, tab closed, presentation went back): free the
+    exam room right away instead of after IDLE_SECONDS. No report is written. Sent as a beacon."""
+    if sid in LIVE and sid not in ENDING:
+        await _close(sid)
+    return {"ok": True}
+
+
 @app.post("/api/sessions/{sid}/end")
 async def end_session(sid: str):
     # The exam timer and the End button can race: a second call gets the same report.

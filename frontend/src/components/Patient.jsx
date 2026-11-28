@@ -134,6 +134,48 @@ function Orb({ state }) {
   )
 }
 
+/** Background for the sides of the call: the photo's wall colour at its left and right edges. */
+function useWallColour(url) {
+  const [bg, setBg] = useState(null)
+  useEffect(() => {
+    if (!url) return
+    let alive = true
+    const img = new Image()
+    img.onload = () => {
+      try {
+        const n = 32
+        const c = document.createElement('canvas')
+        c.width = c.height = n
+        const g = c.getContext('2d', { willReadFrequently: true })
+        g.drawImage(img, 0, 0, n, n)
+        const avg = (x0, x1, y0, y1) => {
+          const d = g.getImageData(x0, y0, x1 - x0, y1 - y0).data
+          const sum = [0, 0, 0]
+          for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) sum[k] += d[i + k]
+          const px = d.length / 4
+          return `rgb(${sum.map((v) => Math.round(v / px)).join(',')})`
+        }
+        // upper corners are wall; lower corners are a little darker towards the floor
+        const lt = avg(0, 3, 0, 12), rt = avg(n - 3, n, 0, 12)
+        const lb = avg(0, 3, 14, 22), rb = avg(n - 3, n, 14, 22)
+        if (alive)
+          setBg(
+            `linear-gradient(180deg, transparent, rgba(0,0,0,0.04)), ` +
+              `linear-gradient(90deg, ${lt}, ${lt} 18%, transparent 50%, ${rt} 82%, ${rt}), ` +
+              `linear-gradient(90deg, ${lb}, ${rb})`,
+          )
+      } catch {
+        /* cross-origin or decode issue: keep the default background */
+      }
+    }
+    img.src = url
+    return () => {
+      alive = false
+    }
+  }, [url])
+  return bg
+}
+
 export function PatientView({ media, state }) {
   // Still image, idle loop and live frames in one stage with dissolves between them, so a change of
   // expression blends instead of cutting; the new emotion's face appears when the patient starts
@@ -142,6 +184,9 @@ export function PatientView({ media, state }) {
   const stage = useRef(null)
   const [broken, setBroken] = useState(false)
   const show = Boolean(media.faceUrl) && !broken
+  const wall = useWallColour(media.faceUrl)
+  const latest = useRef(media)
+  latest.current = media
 
   useEffect(() => {
     if (!show || !frame.current) return
@@ -149,6 +194,10 @@ export function PatientView({ media, state }) {
     s.el.querySelector('img')?.addEventListener('error', () => setBroken(true))
     frame.current.appendChild(s.el)
     stage.current = s
+    // a stage built later (patient connection re-created, e.g. reconnect) must get the current face
+    // now: the effects below only run when these values change, so it would otherwise stay blank
+    s.setLiveVideo(Boolean(latest.current.video))
+    s.setFace(latest.current.faceUrl, latest.current.idleUrl, true)
     return () => {
       s.destroy()
       stage.current = null
@@ -158,12 +207,19 @@ export function PatientView({ media, state }) {
   useEffect(() => stage.current?.setFace(media.faceUrl, media.idleUrl), [media.faceUrl, media.idleUrl, show])
   useEffect(() => stage.current?.setSpeaking(Boolean(media.speaking)), [media.speaking, show])
 
-  if (!show) return <Orb state={state} />
+  if (!show) {
+    return (
+      <div className="pt-call orb-only">
+        <Orb state={state} />
+      </div>
+    )
+  }
 
+  // 16:9 call view. The avatar is square (Ditto renders square frames): it is centred, slightly
+  // zoomed (a little less shirt, the head is never cut), and its left/right edges are feathered into a
+  // gradient sampled from the photo's own wall, so the room seems to continue to both sides.
   return (
-    <div className={`pt-avatar ${state}`}>
-      <span className="patient-ring r1" />
-      <span className="patient-ring r2" />
+    <div className={`pt-call ${state}`} style={wall ? { background: wall } : undefined}>
       <div className="patient-frame" ref={frame} />
     </div>
   )

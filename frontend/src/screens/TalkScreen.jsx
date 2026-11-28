@@ -5,6 +5,8 @@ import {
   DoorOpen,
   Keyboard,
   Mic,
+  PanelRightClose,
+  PanelRightOpen,
   PhoneOff,
   RotateCcw,
   ScanFace,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react'
 import { StudentEmotion } from '@pipeline/studentEmotion'
 import { PatientView, usePatientMedia } from '../components/Patient.jsx'
+import Subtitles from '../components/Subtitles.jsx'
 import { recordUtterance, releaseMic, transcribe, warmMic } from '../lib/recorder.js'
 import { getDeviceId } from '../lib/device.js'
 
@@ -119,6 +122,8 @@ export default function TalkScreen({ config, onEnd }) {
   const [draft, setDraft] = useState('')
   const [notes, setNotes] = useState('')
   const [tab, setTab] = useState('transcript')
+  // transcript/notes panel: open on wide screens, hidden on smaller ones so the patient gets the room
+  const [sideOpen, setSideOpen] = useState(() => window.innerWidth >= 1200)
   const [remaining, setRemaining] = useState(null)
   const [timing, setTiming] = useState(null)
   const [cameraOn, setCameraOn] = useState(config.camera)
@@ -170,13 +175,26 @@ export default function TalkScreen({ config, onEnd }) {
       .catch(() => setError('Could not reach the patient. Is the backend running?'))
   }, [config])
 
-  useEffect(
-    () => () => {
+  // Leaving without "End" (presentation going back, reload, tab closed): free the exam room now,
+  // otherwise it stays taken until the backend's idle timeout (10 min) and rehearsals run out of rooms.
+  const sessionIdRef = useRef(null)
+  sessionIdRef.current = session?.id ?? null
+  useEffect(() => {
+    const abandon = () => {
+      const id = sessionIdRef.current
+      if (!id || endedRef.current) return
+      endedRef.current = true
+      navigator.sendBeacon?.(`/api/sessions/${id}/abandon`) ||
+        fetch(`/api/sessions/${id}/abandon`, { method: 'POST', keepalive: true }).catch(() => {})
+    }
+    window.addEventListener('pagehide', abandon)
+    return () => {
+      window.removeEventListener('pagehide', abandon)
       recRef.current?.cancel()
       releaseMic()
-    },
-    [],
-  )
+      abandon()
+    }
+  }, [])
 
   const finish = useCallback(async () => {
     if (endedRef.current) return
@@ -342,12 +360,14 @@ export default function TalkScreen({ config, onEnd }) {
   const lowTime = remaining !== null && remaining <= 180
   const busy = state === 'thinking' || state === 'connecting' || state === 'transcribing'
 
-  let caption = null
-  if (state === 'listening') caption = <p className="caption you dim">Speak now…</p>
-  else if (state === 'transcribing') caption = <p className="caption you dim">…</p>
-  else if (state === 'thinking' && lastYou) caption = <p className="caption you">{lastYou.text}</p>
-  else if (lastPatient) caption = <p className="caption patient">{lastPatient.text}</p>
-  else if (state === 'idle') caption = <p className="caption hint">Greet your patient to begin.</p>
+  // What the subtitle area shows: the patient's words while/after he speaks, your recognised
+  // question while he thinks, otherwise nothing (status pill says whose turn it is).
+  let subtitle = null
+  if (state === 'transcribing') subtitle = <p className="subtitle you">…</p>
+  else if (state === 'thinking' && lastYou) subtitle = <p className="subtitle you">“{lastYou.text}”</p>
+  else if ((state === 'speaking' || state === 'idle') && lastPatient)
+    subtitle = <Subtitles text={lastPatient.text} speaking={state === 'speaking'} />
+  else if (state === 'idle' && !lastPatient) subtitle = <p className="subtitle hint">Greet your patient to begin.</p>
 
   return (
     <div className="talk">
@@ -374,6 +394,14 @@ export default function TalkScreen({ config, onEnd }) {
             </span>
           )}
           <button
+            className={`icon-btn ${sideOpen ? 'active' : ''}`}
+            onClick={() => setSideOpen((o) => !o)}
+            aria-label={sideOpen ? 'Hide transcript and notes' : 'Show transcript and notes'}
+            title={sideOpen ? 'Hide transcript and notes' : 'Show transcript and notes'}
+          >
+            {sideOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+          </button>
+          <button
             className={`icon-btn ${captionsOn ? 'active' : ''}`}
             onClick={() => setCaptionsOn((c) => !c)}
             aria-label={captionsOn ? 'Hide captions' : 'Show captions'}
@@ -381,25 +409,28 @@ export default function TalkScreen({ config, onEnd }) {
           >
             {captionsOn ? <Captions size={18} /> : <CaptionsOff size={18} />}
           </button>
-          <button className="end-btn" onClick={() => setConfirmEnd(true)}>
-            <PhoneOff size={16} /> End
-          </button>
         </div>
       </header>
 
-      <main className="talk-body">
+      <main className={`talk-body ${sideOpen ? '' : 'no-side'}`}>
         <section className="stage">
-          <PatientView media={media} state={state} />
-          <p className={`status ${state}`}>{STATUS_TEXT[state]}</p>
-
-          <div className={`captions ${captionsOn ? '' : 'hidden'}`} aria-live="polite">
-            {caption}
+          <div className="stage-fit">
+            <div className={`call ${state}`}>
+              <PatientView media={media} state={state} />
+              <span className={`call-status ${state}`}>
+                <i aria-hidden="true" />
+                {STATUS_TEXT[state]}
+              </span>
+              <div className={`subtitles ${captionsOn ? '' : 'off'}`} aria-live="polite">
+                {subtitle}
+              </div>
+              {cameraOn && <SelfView onReading={onStudent} onError={cameraFailed} />}
+              {error && <p className="call-error">{error}</p>}
+            </div>
           </div>
-
-          {error && <p className="talk-error">{error}</p>}
         </section>
 
-        <aside className="side">
+        <aside className="side" hidden={!sideOpen}>
           <div className="tabs" role="tablist">
             <button
               role="tab"
@@ -484,43 +515,47 @@ export default function TalkScreen({ config, onEnd }) {
           >
             <ScanFace size={20} />
           </button>
+
+          <button className="end-call" onClick={() => setConfirmEnd(true)} aria-label="End the exam" title="End the exam">
+            <PhoneOff size={20} />
+          </button>
         </div>
 
-        {typing && (
-          <form
-            className="type-row"
-            onSubmit={(e) => {
-              e.preventDefault()
-              unlock()
-              send(draft)
-              setDraft('')
-            }}
-          >
-            <input
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Ask the patient something…"
-              disabled={!session}
-            />
-            <button type="submit" disabled={!draft.trim() || busy} aria-label="Send">
-              <SendHorizontal size={18} />
-            </button>
-          </form>
-        )}
-
-        <p className="controls-hint">
-          Hold <kbd>Space</kbd> while you speak, release to send.
-          {timing && (
-            <span className="latency" title="Speech recognition · patient reply · voice start">
-              {timing.stt !== null && `hear ${(timing.stt / 1000).toFixed(1)}s · `}
-              reply {(timing.reply / 1000).toFixed(1)}s · voice {(timing.voice / 1000).toFixed(1)}s
-            </span>
+        <div className="controls-line">
+          {typing ? (
+            <form
+              className="type-row"
+              onSubmit={(e) => {
+                e.preventDefault()
+                unlock()
+                send(draft)
+                setDraft('')
+              }}
+            >
+              <input
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Ask the patient something…"
+                disabled={!session}
+              />
+              <button type="submit" disabled={!draft.trim() || busy} aria-label="Send">
+                <SendHorizontal size={18} />
+              </button>
+            </form>
+          ) : (
+            <p className="controls-hint">
+              Hold <kbd>Space</kbd> while you speak, release to send.
+              {timing && (
+                <span className="latency" title="Speech recognition · patient reply · voice start">
+                  {timing.stt !== null && `hear ${(timing.stt / 1000).toFixed(1)}s · `}
+                  reply {(timing.reply / 1000).toFixed(1)}s · voice {(timing.voice / 1000).toFixed(1)}s
+                </span>
+              )}
+            </p>
           )}
-        </p>
+        </div>
       </footer>
-
-      {cameraOn && <SelfView onReading={onStudent} onError={cameraFailed} />}
 
       {ending && (
         <div className="overlay" role="status" aria-live="polite">

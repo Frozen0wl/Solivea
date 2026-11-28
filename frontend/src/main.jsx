@@ -4,6 +4,7 @@ import App from './App.jsx'
 import './index.css'
 import './talk.css'
 import './report.css'
+import './callroom.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
