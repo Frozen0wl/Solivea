@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getDeviceId } from '../lib/device.js'
 import {
   Activity,
   ArrowRight,
@@ -94,37 +95,39 @@ function Sparkline({ values }) {
   )
 }
 
-function HistoryPanel({ sessions }) {
+function HistoryPanel({ sessions, onOpen }) {
   return (
     <section className="panel">
       <header className="panel-head">
         <h3>
           <HistoryIcon size={18} /> History
         </h3>
-        <a href="#history" className="link">
-          See all
-        </a>
       </header>
       {sessions === null && <p className="empty">Loading…</p>}
       {sessions?.length === 0 && (
         <p className="empty">No sessions yet. Your first patient is waiting.</p>
       )}
       <ul className="history-list">
-        {sessions?.map((s) => (
-          <li key={s.id} className="history-row">
-            <span className={`mode-pill ${s.mode}`}>{cap(s.mode)}</span>
-            <div className="history-main">
-              <strong>{s.title}</strong>
-              <span className="meta">
-                {[cap(s.difficulty), cap(s.emotion), `${s.duration_min} min`]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            </div>
-            <span className="history-date">{relativeDay(s.started_at)}</span>
-            <ScoreRing value={s.score} />
-          </li>
-        ))}
+        {sessions?.map((s) => {
+          const mins = s.duration_min ?? (s.duration_sec != null ? Math.floor(s.duration_sec / 60) : null)
+          return (
+            <li key={s.id}>
+              <button className="history-row" type="button" onClick={() => onOpen(s.id)} title="Open the report">
+                <span className={`mode-pill ${s.mode}`}>{cap(s.mode)}</span>
+                <div className="history-main">
+                  <strong>{s.title || s.door_note}</strong>
+                  <span className="meta">
+                    {[cap(s.difficulty), cap(s.emotion), mins != null && (mins < 1 ? '<1 min' : `${mins} min`)]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </div>
+                <span className="history-date">{relativeDay(s.started_at)}</span>
+                {s.score != null ? <ScoreRing value={s.score} /> : <span className="score-none">–</span>}
+              </button>
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
@@ -135,8 +138,8 @@ function StatsPanel({ stats }) {
     ? [
         { icon: Activity, label: 'Sessions', value: stats.sessions },
         { icon: Clock, label: 'Minutes talked', value: stats.minutes },
-        { icon: Target, label: 'Average score', value: stats.avg_score },
-        { icon: Search, label: 'Hidden fact found', value: `${stats.hidden_fact_rate}%` },
+        { icon: Target, label: 'Average score', value: stats.avg_score ?? '–' },
+        { icon: Search, label: 'Hidden fact found', value: stats.hidden_fact_rate != null ? `${stats.hidden_fact_rate}%` : '–' },
       ]
     : []
   return (
@@ -147,7 +150,10 @@ function StatsPanel({ stats }) {
         </h3>
       </header>
       {!stats && <p className="empty">Loading…</p>}
-      {stats && (
+      {stats && !stats.sessions && (
+        <p className="empty">Statistics appear after your first exam.</p>
+      )}
+      {stats?.sessions > 0 && (
         <>
           <div className="stat-grid">
             {tiles.map(({ icon: Icon, label, value }) => (
@@ -158,34 +164,43 @@ function StatsPanel({ stats }) {
               </div>
             ))}
           </div>
-          <div className="trend">
-            <span className="sub">Score over your last {stats.score_trend.length} sessions</span>
-            <Sparkline values={stats.score_trend} />
-          </div>
-          <div className="missed">
+          {stats.score_trend?.length > 1 && (
+            <div className="trend">
+              <span className="sub">Score over your last {stats.score_trend.length} sessions</span>
+              <Sparkline values={stats.score_trend} />
+            </div>
+          )}
+          {stats.safety_trend?.length > 1 && (
+            <div className="trend">
+              <span className="sub">Dangerous causes ruled out, per exam</span>
+              <Sparkline values={stats.safety_trend} />
+            </div>
+          )}
+          {stats.most_missed?.length > 0 && <div className="missed">
             <span className="sub">Most often missed</span>
             <ul className="chips muted">
               {stats.most_missed.map((m) => (
                 <li key={m}>{m}</li>
               ))}
             </ul>
-          </div>
+          </div>}
         </>
       )}
     </section>
   )
 }
 
-export default function Home({ onPractice, onExam }) {
+export default function Home({ onPractice, onExam, onOpenReport }) {
   const [sessions, setSessions] = useState(null)
   const [stats, setStats] = useState(null)
 
   useEffect(() => {
-    fetch('/api/history?limit=5')
+    const device = encodeURIComponent(getDeviceId())
+    fetch(`/api/history?device=${device}&limit=5`)
       .then((r) => r.json())
       .then(setSessions)
       .catch(() => setSessions([]))
-    fetch('/api/stats')
+    fetch(`/api/stats?device=${device}`)
       .then((r) => r.json())
       .then(setStats)
       .catch(() => setStats(null))
@@ -238,7 +253,7 @@ export default function Home({ onPractice, onExam }) {
       </div>
 
       <div className="panels">
-        <HistoryPanel sessions={sessions} />
+        <HistoryPanel sessions={sessions} onOpen={onOpenReport} />
         <StatsPanel stats={stats} />
       </div>
     </div>

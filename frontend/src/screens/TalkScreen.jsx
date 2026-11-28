@@ -15,6 +15,7 @@ import {
 import { StudentEmotion } from '@pipeline/studentEmotion'
 import { PatientView, usePatientMedia } from '../components/Patient.jsx'
 import { recordUtterance, releaseMic, transcribe, warmMic } from '../lib/recorder.js'
+import { getDeviceId } from '../lib/device.js'
 
 const PATIENT_AVATAR = 'markus'
 
@@ -122,6 +123,7 @@ export default function TalkScreen({ config, onEnd }) {
   const [timing, setTiming] = useState(null)
   const [cameraOn, setCameraOn] = useState(config.camera)
   const [confirmEnd, setConfirmEnd] = useState(false)
+  const [ending, setEnding] = useState(false)
   const [error, setError] = useState('')
 
   const startedRef = useRef(false)
@@ -154,7 +156,7 @@ export default function TalkScreen({ config, onEnd }) {
     fetch('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(config),
+      body: JSON.stringify({ ...config, device: getDeviceId() }),
     })
       .then((r) => {
         if (!r.ok) throw new Error()
@@ -181,6 +183,8 @@ export default function TalkScreen({ config, onEnd }) {
     endedRef.current = true
     recRef.current?.cancel()
     stopVoice()
+    setConfirmEnd(false)
+    setEnding(true) // grading may need a few seconds to tag the last questions
     let result = {}
     if (session) {
       try {
@@ -191,14 +195,15 @@ export default function TalkScreen({ config, onEnd }) {
         /* results screen still works with local data */
       }
     }
+    // result = the report from POST /end (see SessionEnd.jsx); local data fills gaps if it failed.
     onEnd({
-      ...result,
       mode: config.mode,
       difficulty: config.difficulty,
       doorNote: session?.door_note,
       seconds: session ? Math.round((Date.now() - session.startedAt) / 1000) : 0,
-      transcript,
+      localTranscript: transcript,
       notes,
+      ...(result && !result.detail ? result : {}),
     })
   }, [session, config, transcript, notes, onEnd, stopVoice])
 
@@ -516,6 +521,16 @@ export default function TalkScreen({ config, onEnd }) {
       </footer>
 
       {cameraOn && <SelfView onReading={onStudent} onError={cameraFailed} />}
+
+      {ending && (
+        <div className="overlay" role="status" aria-live="polite">
+          <div className="modal small writing">
+            <span className="spinner" aria-hidden="true" />
+            <h2>Writing your report…</h2>
+            <p className="modal-sub">Checking which questions you asked. This takes a few seconds.</p>
+          </div>
+        </div>
+      )}
 
       {confirmEnd && (
         <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && setConfirmEnd(false)}>

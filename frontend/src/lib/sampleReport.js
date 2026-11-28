@@ -1,0 +1,50 @@
+// Sample of the report contract (POST /api/sessions/{id}/end), for #report-demo only.
+export const SAMPLE_REPORT = {
+  id: 'demo', case_id: 'reckmann', title: 'Burning chest pain after a late meal',
+  door_note: 'Man, 47, chest pain since yesterday evening',
+  diagnosis: 'Gastro-oesophageal reflux disease (GERD); acute coronary syndrome ruled out',
+  mode: 'exam', difficulty: 'medium', started_at: new Date().toISOString(), duration_sec: 734, questions: 14,
+  score: 72,
+  parts: {
+    history: { score: 80, weight: 0.5, label: 'History taking' },
+    safety: { score: 50, weight: 0.3, label: 'Dangerous causes ruled out' },
+    communication: { score: 75, weight: 0.2, label: 'Communication' },
+  },
+  checklist: [
+    { id: 'onset', group: 'Current complaint', label: 'Onset and time', part: 'history', hidden: false, status: 'asked', evidence: { turn: 2, quote: 'When did it start?' } },
+    { id: 'location', group: 'Current complaint', label: 'Location', part: 'history', hidden: false, status: 'asked', evidence: { turn: 3, quote: 'Where exactly is the pain?' } },
+    { id: 'character', group: 'Current complaint', label: 'Character of the pain', part: 'history', hidden: false, status: 'partial', evidence: { turn: 3, quote: 'Where exactly is the pain?' } },
+    { id: 'radiation', group: 'Current complaint', label: 'Radiation (arm, jaw, back)', part: 'safety', hidden: false, status: 'asked', evidence: { turn: 4, quote: 'Does it go into your arm?' } },
+    { id: 'exertion', group: 'Current complaint', label: 'Pain on exertion', part: 'safety', hidden: false, status: 'missed', evidence: null },
+    { id: 'dyspnoea', group: 'Accompanying symptoms', label: 'Shortness of breath', part: 'safety', hidden: false, status: 'missed', evidence: null },
+    { id: 'meds', group: 'Medication', label: 'Regular medication', part: 'history', hidden: false, status: 'asked', evidence: { turn: 8, quote: 'Do you take any medication?' } },
+    { id: 'otc', group: 'Medication', label: 'Pharmacy remedies (Maaloxan, Gaviscon)', part: 'history', hidden: true, status: 'missed', evidence: null },
+    { id: 'smoking', group: 'Habits', label: 'Smoking (pack-years)', part: 'history', hidden: false, status: 'partial', evidence: { turn: 9, quote: 'Do you smoke?' } },
+    { id: 'family', group: 'Family history', label: 'Heart disease in the family', part: 'safety', hidden: true, status: 'asked', evidence: { turn: 11, quote: 'Is there any heart disease in your family?' } },
+  ],
+  communication: [
+    { id: 'introduced', label: 'Introduced yourself', ok: true, detail: 'Turn 1' },
+    { id: 'open', label: 'Started with an open question', ok: true, detail: 'Turn 1' },
+    { id: 'jargon', label: 'Avoided medical jargon', ok: false, detail: '"retrosternal" in turn 6' },
+    { id: 'summary', label: 'Summarised before ending', ok: false, detail: null },
+  ],
+  mood: [
+    { turn: 1, emotion: 'anxious' }, { turn: 2, emotion: 'anxious' }, { turn: 3, emotion: 'pain' },
+    { turn: 4, emotion: 'neutral' }, { turn: 6, emotion: 'frustrated' }, { turn: 9, emotion: 'embarrassed' },
+    { turn: 11, emotion: 'sad' }, { turn: 14, emotion: 'relieved' },
+  ],
+  tips: [
+    'Ask about remedies from the pharmacy: he took Maaloxan and Gaviscon.',
+    'Rule out cardiac causes: pain on exertion and shortness of breath were not asked.',
+    'Summarise what you heard before ending the conversation.',
+  ],
+  nonverbal: { readings: 14, eye_contact_pct: 64, states: { calm: 8, anxious: 3, smiling: 2, surprised: 1 } },
+  transcript: [
+    { turn: 1, you: "Hello, I'm Dr. Yilmaz. What brings you here today?", patient: "I've had this burning in my chest since last night.", emotion: 'anxious' },
+    { turn: 2, you: 'When did it start?', patient: 'Around ten, right after a late meal.', emotion: 'anxious' },
+    { turn: 3, you: 'Where exactly is the pain?', patient: 'Right here, behind the breastbone. It climbs up into my throat.', emotion: 'pain' },
+    { turn: 4, you: 'Does it go into your arm?', patient: 'No, not into the arm.', emotion: 'neutral' },
+  ],
+  hidden_fact_found: true,
+  notes: 'Burning retrosternal, after pizza + coffee, worse lying down. Twin brother MI. Smoker.',
+}
