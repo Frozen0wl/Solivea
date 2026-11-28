@@ -275,7 +275,12 @@ With `ELEVENLABS_API_KEY` in `.env`, patients speak with **ElevenLabs**; otherwi
   different expressions (relieved → pain), with mismatched shoulders.
 - **Mid-sentence changes work too:** a later sentence of the same reply with another emotion morphs the face
   during the reply. The browser gets `turn_face`, and the idle loop afterwards matches.
-- **Idle loops** are rendered the same way, so idle and live faces match exactly.
+- **Idle loops** are rendered the same way, so idle and live faces match exactly. Between replies the face keeps
+  the last emotion; it doesn't reset to neutral.
+- **Expression strength:** an offset extracted from a photo comes out weaker than the photo. At rest it's all
+  there is, so the face looked almost neutral whenever he wasn't speaking. It's now boosted 1.7× at rest and
+  1.15× while talking (Ditto's own emotion motion adds the rest). The two blend smoothly through the lip gate's
+  voice activity. Tune with `DITTO_EXPR_GAIN_REST` / `DITTO_EXPR_GAIN_TALK` on the box.
 - **Trade-off:** expressions are a bit milder than the photos (wrinkles and skin colour don't transfer, only
   geometry). Identity, framing and body stay the same across every emotion.
 - **Measured** in the talk-screen code (anxious → sad → relieved → pain, Chrome screencast): largest jump at

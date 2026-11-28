@@ -142,6 +142,11 @@ class FrameSink:
 POSE_KEYS = ("yaw", "pitch", "roll", "gaze_x", "gaze_y")
 POSE_LIMITS = {"yaw": 35.0, "pitch": 25.0, "roll": 25.0, "gaze_x": 30.0, "gaze_y": 25.0}  # degrees
 BASE_PITCH = 2.0  # Ditto's default overall_ctrl_info adds delta_pitch=2; keep it
+# Expression offsets extracted from a photo come out weaker than the photo. While talking, Ditto's own
+# emotion-driven motion adds expression, so a small boost is enough; at rest (silence, idle loops) the
+# offset is all there is, so it needs more. Blended by the lip gate's speech activity.
+EXPR_GAIN_TALK = float(os.environ.get("DITTO_EXPR_GAIN_TALK", "1.15"))
+EXPR_GAIN_REST = float(os.environ.get("DITTO_EXPR_GAIN_REST", "1.7"))
 NAME = re.compile(r"^[a-z0-9_-]{1,32}$")
 MAX_IMAGE_BYTES = 6_000_000
 MAX_PATIENTS = 40
@@ -214,8 +219,9 @@ class PoseCtrl:
         self.turn[fid] = max(abs(c["yaw"]), 1.4 * abs(c["pitch"]), 1.2 * abs(c["roll"]))
         self.turn.pop(fid - 200, None)
         out = {"delta_pitch": BASE_PITCH + c["pitch"], "delta_yaw": c["yaw"], "delta_roll": c["roll"]}
+        speech = 1.0
         if self.lips is not None:
-            a = self.lips(fid)
+            speech = a = self.lips(fid)
             if a < 0.999:
                 out["vad_alpha"] = a  # mouth closes to the photo's in pauses (patched ctrl_vad: lips only)
         if abs(c["gaze_x"]) > 0.05 or abs(c["gaze_y"]) > 0.05:
@@ -230,7 +236,8 @@ class PoseCtrl:
             x = min(1.0, max(0.0, (fid - self.ex_start + 1) / self.ex_frames))
             e = x * x * (3 - 2 * x)  # smoothstep: eases in and out
             self.ex_cur = self.ex_from + (self.ex_to - self.ex_from) * e
-            out["delta_exp"] = out.get("delta_exp", 0) + self.ex_cur
+            gain = EXPR_GAIN_TALK * speech + EXPR_GAIN_REST * (1 - speech)
+            out["delta_exp"] = out.get("delta_exp", 0) + self.ex_cur * gain
         return out
 
 
