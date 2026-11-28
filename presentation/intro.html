@@ -283,7 +283,13 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 .tip .n { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-deep); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
 
 /* ---------- 9 · end ---------- */
-#s-end { text-align: center; }
+#s-end { text-align: center; overflow: hidden; }
+.end-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.05);
+  transition: opacity 1.6s var(--ease), transform 8s var(--ease); }
+#s-end.on .end-bg { opacity: 1; transform: scale(1); }
+/* a soft light glow behind the word, so it reads over the gap between the two people */
+.end-word { position: relative; z-index: 1; padding: 6vh 7vw;
+  background: radial-gradient(closest-side, rgba(246, 248, 249, .88), rgba(246, 248, 249, .55) 60%, rgba(246, 248, 249, 0)); }
 .wordmark { font-family: var(--serif); font-size: clamp(72px, 13vw, 220px); line-height: .9; letter-spacing: -.02em; display: inline-flex; color: var(--ink); }
 .wordmark span { display: inline-block; opacity: 0; transform: translateY(.25em); filter: blur(10px);
   transition: opacity 1.1s var(--ease), transform 1.1s var(--ease), filter 1.1s var(--ease); }
@@ -368,11 +374,15 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
   </div>
 </section>
 
-<!-- proof: what the demo just showed, measured. Numbers from backend/eval/run_eval.py, run 2026-11-28_223150
-     (6 full exams at all three levels, 210 replies; eval/results/ is git-ignored). Each click (→) shows the next tile. -->
+<!-- proof: what the demo just showed, measured. Numbers from backend/eval/run_eval.py on main (4bd109b), 5 runs
+     2026-11-29_002357 … _003005: 30 full exams (all three levels), 1,050 replies. Median 1.63 s (p95 2.59 s) until the
+     reply is ready · hidden fact (twin brother) on cue in 30/30 exams · 0 medical jargon · 0 invented facts
+     (second-model judge: 3 small timing contradictions, 6 character slips) · downplaying easy 13 / medium 28 / hard 89.
+     Each click (→) shows the next tile. -->
+<!-- (earlier run on this branch's patient: 2026-11-28_223150, 6 exams, 210 replies, median 1.6 s) -->
 <section class="scene" id="s-proof">
   <div class="slide proof">
-    <h1 class="title r">Across <em>210 answers.</em></h1>
+    <h1 class="title r">Across <em>1,050 answers.</em></h1>
     <div class="tiles">
       <div class="tile card r step"><div class="big">1.6 s</div><p>to answer</p></div>
       <div class="tile card r step"><div class="big">
@@ -500,7 +510,10 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 
 <!-- 9 · end -->
 <section class="scene" id="s-end">
-  <div>
+  <!-- the film's patient (left) and doctor (right), now both happy: "mission failed" turned around.
+       Drop a 16:9 Higgsfield still at presentation/img/ending.webp; without it the slide stays plain. -->
+  <img class="end-bg" src="img/ending.webp" alt="" onerror="this.remove()">
+  <div class="end-word">
     <div class="wordmark" id="wordmark"></div>
     <div class="rule"></div>
   </div>
