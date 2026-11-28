@@ -76,8 +76,9 @@ class PatientLLM:
       prompt, so a late reply can never answer the next question.
     """
 
-    def __init__(self, system_prompt: str):
+    def __init__(self, system_prompt: str, model: str | None = None):
         self.system_prompt = system_prompt
+        self.model = model or MODEL  # the exam grader runs on a faster model than the patient
         self.proc: asyncio.subprocess.Process | None = None
         self.reader: asyncio.Task | None = None
         self.replies: asyncio.Queue = asyncio.Queue()
@@ -95,7 +96,7 @@ class PatientLLM:
     async def start(self) -> None:
         self.proc = await asyncio.create_subprocess_exec(
             CLAUDE_BIN, "-p",
-            "--model", MODEL,
+            "--model", self.model,
             "--system-prompt", self._prompt(),
             "--input-format", "stream-json",
             "--output-format", "stream-json",

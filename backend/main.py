@@ -1,7 +1,7 @@
 """Solivea backend: API for the virtual patient web app.
 
-History and statistics are mock data for now; they will come from stored
-session results once the talk and results screens exist.
+Each exam is graded in the background while it runs (grader.py); /end returns the scored
+report, which is stored per device (reports.py) and feeds the real history and statistics.
 """
 
 import asyncio
@@ -10,16 +10,18 @@ import re
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+import grader
 import llm
 import patient
 import persona
 import remote_stt
+import reports
 import stt
 
 app = FastAPI(title="Solivea API")
@@ -47,67 +49,6 @@ async def transcribe(audio: UploadFile):
         engine = "server"
     return {"text": text, "ms": round((time.perf_counter() - t0) * 1000), "engine": engine}
 
-_now = datetime.now()
-
-SESSIONS = [
-    {
-        "id": "s5",
-        "mode": "exam",
-        "title": "Man, 47, chest pain since last night",
-        "difficulty": "medium",
-        "emotion": None,
-        "started_at": (_now - timedelta(hours=3)).isoformat(),
-        "duration_min": 17,
-        "score": 78,
-        "hidden_fact_found": True,
-    },
-    {
-        "id": "s4",
-        "mode": "practice",
-        "title": "Chest pain after a heavy meal",
-        "difficulty": "hard",
-        "emotion": "anxious",
-        "started_at": (_now - timedelta(days=1, hours=2)).isoformat(),
-        "duration_min": 12,
-        "score": 64,
-        "hidden_fact_found": False,
-    },
-    {
-        "id": "s3",
-        "mode": "practice",
-        "title": "Chest pain after a heavy meal",
-        "difficulty": "medium",
-        "emotion": "downplaying",
-        "started_at": (_now - timedelta(days=2)).isoformat(),
-        "duration_min": 14,
-        "score": 71,
-        "hidden_fact_found": True,
-    },
-    {
-        "id": "s2",
-        "mode": "practice",
-        "title": "Chest pain after a heavy meal",
-        "difficulty": "easy",
-        "emotion": "calm",
-        "started_at": (_now - timedelta(days=4)).isoformat(),
-        "duration_min": 9,
-        "score": 58,
-        "hidden_fact_found": False,
-    },
-    {
-        "id": "s1",
-        "mode": "practice",
-        "title": "Chest pain after a heavy meal",
-        "difficulty": "easy",
-        "emotion": "calm",
-        "started_at": (_now - timedelta(days=6)).isoformat(),
-        "duration_min": 11,
-        "score": 52,
-        "hidden_fact_found": False,
-    },
-]
-
-
 @app.get("/api/health")
 def health():
     return {"ok": True, "llm": llm.PROVIDER, "model": llm.MODEL,
@@ -121,28 +62,29 @@ async def _close_patients():
 
 
 @app.get("/api/history")
-def history(limit: int = 10):
-    return SESSIONS[:limit]
+def history(device: str | None = None, limit: int = 10):
+    return reports.history(device, limit)
 
 
 @app.get("/api/stats")
-def stats():
-    n = len(SESSIONS)
-    chronological = list(reversed(SESSIONS))
-    return {
-        "sessions": n,
-        "minutes": sum(s["duration_min"] for s in SESSIONS),
-        "avg_score": round(sum(s["score"] for s in SESSIONS) / n) if n else 0,
-        "hidden_fact_rate": round(100 * sum(s["hidden_fact_found"] for s in SESSIONS) / n) if n else 0,
-        "score_trend": [s["score"] for s in chronological],
-        "most_missed": ["Medication", "Family history", "Alcohol & smoking"],
-    }
+def stats(device: str | None = None):
+    return reports.stats(device)
+
+
+@app.get("/api/reports/{rid}")
+def get_report(rid: str):
+    r = FINISHED.get(rid) or reports.get(rid)
+    if not r:
+        raise HTTPException(404, "Unknown report")
+    return r
 
 
 # --- Live sessions -----------------------------------------------------------
 
 EXAM_SECONDS = 18 * 60
 LIVE: dict[str, dict] = {}
+FINISHED: dict[str, dict] = {}  # reports of ended sessions, so a second /end returns the same one
+ENDING: dict[str, asyncio.Task] = {}  # sessions being graded right now
 # Each live session holds one Claude CLI process on the owner's subscription.
 # Cap how many can run at once and close the ones nobody talks to any more.
 MAX_LIVE = int(os.environ.get("MAX_LIVE_SESSIONS", "4"))
@@ -153,6 +95,7 @@ async def _close(sid: str) -> None:
     s = LIVE.pop(sid, None)
     if s:
         await s["llm"].close()
+        await s["grader"].close()
 
 
 async def _reap_idle() -> None:
@@ -172,6 +115,7 @@ class SessionIn(BaseModel):
     mode: Literal["exam", "practice"] = "exam"
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     camera: bool = False
+    device: str | None = Field(default=None, max_length=64)  # random id from the browser; no accounts
 
 
 class TurnIn(BaseModel):
@@ -188,10 +132,15 @@ async def create_session(body: SessionIn):
     sid = uuid.uuid4().hex
     case = persona.load_case()
     patient_llm = llm.PatientLLM(persona.system_prompt(case, body.difficulty))
-    await patient_llm.start()  # CLI boots while the student reads the door note
+    exam_grader = grader.Grader(case)
+    # Both CLIs boot while the student reads the door note.
+    await asyncio.gather(patient_llm.start(), exam_grader.start())
     LIVE[sid] = {
         "case": case,
         "llm": patient_llm,
+        "grader": exam_grader,
+        "device": body.device,
+        "t0": time.monotonic(),
         "id": sid,
         "mode": body.mode,
         "difficulty": body.difficulty,
@@ -274,14 +223,36 @@ async def turn(sid: str, body: TurnIn):
         text, emotion, _ = patient.reply(body.text, s["difficulty"])
         ms, source, pose = None, "scripted", None
     s["turns"].append({"you": body.text, "patient": text, "emotion": emotion, "pose": pose, "student": body.student})
+    s["grader"].add(len(s["turns"]), body.text, text, emotion)  # tags this exchange in the background
     s["hidden_fact_found"] |= bool(HIDDEN_FACT.search(text))
     return {"reply": text, "emotion": emotion, "pose": pose, "llm_ms": ms, "source": source}
 
 
 @app.post("/api/sessions/{sid}/end")
 async def end_session(sid: str):
-    s = LIVE.get(sid)
+    # The exam timer and the End button can race: a second call gets the same report.
+    if sid in FINISHED:
+        return FINISHED[sid]
+    if sid in ENDING:
+        return await asyncio.shield(ENDING[sid])
+    s = LIVE.pop(sid, None)
     if not s:
+        r = reports.get(sid)
+        if r:
+            return r
         raise HTTPException(404, "Unknown session")
-    await _close(sid)
-    return {"questions": len(s["turns"]), "hidden_fact_found": s["hidden_fact_found"]}
+    ENDING[sid] = asyncio.create_task(_grade(s))
+    try:
+        return await asyncio.shield(ENDING[sid])
+    finally:
+        ENDING.pop(sid, None)
+
+
+async def _grade(s: dict) -> dict:
+    duration = round(time.monotonic() - s["t0"])
+    await s["llm"].close()
+    tags = await s["grader"].finish()  # waits a few seconds at most for the last tags
+    report = reports.build(s, tags, duration)
+    FINISHED[s["id"]] = report
+    reports.save(report, s["device"])
+    return report

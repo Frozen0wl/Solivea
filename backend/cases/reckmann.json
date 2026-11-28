@@ -109,5 +109,371 @@
     "cancer_fear": "He has no cancer fear on his own. If the doctor carelessly says 'we need to rule out cancer', he gets alarmed and asks 'Cancer? You think it could be cancer?'",
     "uncertainty": "If the doctor stays vague or uses jargon, he asks what it means and whether it is serious.",
     "resistance": "If told he must stay, have a test right now or take time off, he pushes back once because of his shift and his pride ('I can't just call in sick'). He agrees when the doctor gives a reason calmly. He gets frustrated and short if the doctor is cold, rushed or lectures him about his lifestyle."
+  },
+  "rubric": {
+    "about": "What a complete history for this case covers, in FSP order. 'covers' tells the grader what counts. An item counts when the doctor asked about it or the information came out in the answer. Hidden items count double in the history score.",
+    "items": [
+      {
+        "id": "name",
+        "group": "Personal data",
+        "label": "Name",
+        "part": "history",
+        "weight": 1,
+        "covers": "full name (spelling counts too)",
+        "tip": "Start with the personal data: name, date of birth, height and weight."
+      },
+      {
+        "id": "age",
+        "group": "Personal data",
+        "label": "Age or date of birth",
+        "part": "history",
+        "weight": 1,
+        "covers": "age or date of birth",
+        "tip": "Ask for age and date of birth."
+      },
+      {
+        "id": "height_weight",
+        "group": "Personal data",
+        "label": "Height and weight",
+        "part": "history",
+        "weight": 1,
+        "covers": "height and/or weight (partial if only one)",
+        "tip": "Ask for height and weight; they belong to every FSP history."
+      },
+      {
+        "id": "chief_complaint",
+        "group": "Current complaint",
+        "label": "Reason for the visit",
+        "part": "history",
+        "weight": 1,
+        "covers": "what brings him in / main complaint",
+        "tip": "Open with an open question: 'What brings you here today?'"
+      },
+      {
+        "id": "onset",
+        "group": "Current complaint",
+        "label": "Onset and time",
+        "part": "history",
+        "weight": 1,
+        "covers": "when it started (partial: only 'last night', asked: time of day or exact onset)",
+        "tip": "Pin down the onset: since when exactly, and how it started."
+      },
+      {
+        "id": "character",
+        "group": "Current complaint",
+        "label": "Character of the pain",
+        "part": "history",
+        "weight": 1,
+        "covers": "what the pain feels like (burning, pressing...)",
+        "tip": "Ask him to describe the pain in his own words."
+      },
+      {
+        "id": "location",
+        "group": "Current complaint",
+        "label": "Location",
+        "part": "history",
+        "weight": 1,
+        "covers": "where exactly the pain is",
+        "tip": "Ask where exactly the pain sits."
+      },
+      {
+        "id": "intensity",
+        "group": "Current complaint",
+        "label": "Intensity (0–10)",
+        "part": "history",
+        "weight": 1,
+        "covers": "pain scale or severity",
+        "tip": "Use the 0–10 scale, now and at its worst."
+      },
+      {
+        "id": "course",
+        "group": "Current complaint",
+        "label": "Course over time",
+        "part": "history",
+        "weight": 1,
+        "covers": "constant or in waves, getting better or worse since onset",
+        "tip": "Ask how the pain has changed since it started: constant, in waves, better or worse?"
+      },
+      {
+        "id": "trigger",
+        "group": "Current complaint",
+        "label": "Trigger",
+        "part": "history",
+        "weight": 1,
+        "covers": "what he was doing or eating when it started",
+        "tip": "Ask about triggers: food, alcohol, effort, stress, lying down."
+      },
+      {
+        "id": "modifying",
+        "group": "Current complaint",
+        "label": "What makes it better or worse",
+        "part": "history",
+        "weight": 1,
+        "covers": "position, lying down, food, anything that relieves or worsens it",
+        "tip": "Ask what makes it better or worse: lying down, sitting up, eating."
+      },
+      {
+        "id": "previous_episodes",
+        "group": "Current complaint",
+        "label": "Previous episodes",
+        "part": "history",
+        "weight": 1,
+        "covers": "similar episodes before, also milder ones in recent weeks",
+        "tip": "Ask about previous episodes, including milder ones in the last weeks."
+      },
+      {
+        "id": "nausea",
+        "group": "Accompanying symptoms",
+        "label": "Nausea and vomiting",
+        "part": "history",
+        "weight": 1,
+        "covers": "nausea or vomiting",
+        "tip": "Ask about nausea and vomiting."
+      },
+      {
+        "id": "reflux_symptoms",
+        "group": "Accompanying symptoms",
+        "label": "Heartburn, sour taste, acid coming up",
+        "part": "history",
+        "weight": 1,
+        "covers": "heartburn, sour or bitter taste, acid or fluid coming up, sour belching",
+        "tip": "Ask about heartburn and acid or a sour taste coming up: it is the key to the diagnosis."
+      },
+      {
+        "id": "vegetative",
+        "group": "Vegetative history",
+        "label": "Appetite, weight, sleep, bowels, urine, fever, night sweats",
+        "part": "history",
+        "weight": 2,
+        "covers": "partial if only some of: appetite, weight change, sleep, bowel movements, urination, fever, night sweats; asked if most of them",
+        "tip": "Go through the vegetative history: appetite, weight, sleep, bowels, urine, fever, night sweats."
+      },
+      {
+        "id": "past_illnesses",
+        "group": "Past history",
+        "label": "Previous illnesses",
+        "part": "history",
+        "weight": 1,
+        "covers": "previous or chronic illnesses (blood pressure, cholesterol count)",
+        "tip": "Ask about previous illnesses, and specifically blood pressure, cholesterol and diabetes."
+      },
+      {
+        "id": "medication",
+        "group": "Past history",
+        "label": "Regular medication and doses",
+        "part": "history",
+        "weight": 1,
+        "covers": "regular medication (partial: names without doses or purpose)",
+        "tip": "Ask for every regular medicine with its dose."
+      },
+      {
+        "id": "otc_medication",
+        "group": "Past history",
+        "label": "Remedies from the pharmacy",
+        "part": "history",
+        "weight": 1,
+        "covers": "anything taken for the pain or bought over the counter (he took Maaloxan and Gaviscon)",
+        "tip": "Ask what he took for the pain or bought at the pharmacy: he took Maaloxan and Gaviscon.",
+        "hidden": true
+      },
+      {
+        "id": "allergies",
+        "group": "Past history",
+        "label": "Allergies",
+        "part": "history",
+        "weight": 1,
+        "covers": "allergies",
+        "tip": "Always ask about allergies."
+      },
+      {
+        "id": "operations",
+        "group": "Past history",
+        "label": "Operations",
+        "part": "history",
+        "weight": 1,
+        "covers": "previous operations or hospital stays",
+        "tip": "Ask about previous operations."
+      },
+      {
+        "id": "smoking",
+        "group": "Habits",
+        "label": "Smoking with amount",
+        "part": "history",
+        "weight": 1,
+        "covers": "smoking (partial: yes/no only; asked: amount per day or pack-years)",
+        "tip": "Ask how much he smokes, in cigarettes a day and for how long."
+      },
+      {
+        "id": "alcohol",
+        "group": "Habits",
+        "label": "Alcohol with amount",
+        "part": "history",
+        "weight": 1,
+        "covers": "alcohol (partial: yes/no only; asked: amount and frequency)",
+        "tip": "Ask how much and how often he drinks."
+      },
+      {
+        "id": "caffeine",
+        "group": "Habits",
+        "label": "Coffee",
+        "part": "history",
+        "weight": 1,
+        "covers": "coffee or caffeine",
+        "tip": "Ask about coffee: it worsens reflux."
+      },
+      {
+        "id": "drugs",
+        "group": "Habits",
+        "label": "Drugs",
+        "part": "history",
+        "weight": 1,
+        "covers": "recreational drugs",
+        "tip": "Ask about drugs."
+      },
+      {
+        "id": "family_history",
+        "group": "Family history",
+        "label": "Illnesses in the family",
+        "part": "history",
+        "weight": 1,
+        "covers": "illnesses of parents or siblings",
+        "tip": "Ask about illnesses in the family: parents and siblings."
+      },
+      {
+        "id": "brother_heart",
+        "group": "Family history",
+        "label": "Twin brother's heart attack",
+        "part": "history",
+        "weight": 1,
+        "covers": "the twin brother's heart attack comes out",
+        "tip": "Ask specifically about heart disease in the family and about siblings: his twin brother had a heart attack.",
+        "hidden": true
+      },
+      {
+        "id": "job",
+        "group": "Social history",
+        "label": "Job",
+        "part": "history",
+        "weight": 1,
+        "covers": "occupation, work, shifts",
+        "tip": "Ask about his job: shift work and stress matter here."
+      },
+      {
+        "id": "living_situation",
+        "group": "Social history",
+        "label": "Living situation, family",
+        "part": "history",
+        "weight": 1,
+        "covers": "who he lives with, marital status, children (asked: that he lives alone comes out)",
+        "tip": "Ask who he lives with: he lives alone, so nobody would notice at night.",
+        "hidden": true
+      },
+      {
+        "id": "exertion",
+        "group": "Heart attack ruled out?",
+        "label": "Pain on exertion",
+        "part": "safety",
+        "weight": 1,
+        "covers": "whether the pain comes with effort, stairs, physical activity",
+        "tip": "Rule out the heart: ask whether the pain comes on with effort, like stairs."
+      },
+      {
+        "id": "radiation",
+        "group": "Heart attack ruled out?",
+        "label": "Spread to arm, jaw, back",
+        "part": "safety",
+        "weight": 1,
+        "covers": "whether the pain spreads, especially to the arm, jaw, back or shoulder (partial: 'does it spread?' without naming those)",
+        "tip": "Rule out the heart: ask whether the pain spreads into the arm, jaw or back."
+      },
+      {
+        "id": "dyspnoea",
+        "group": "Heart attack ruled out?",
+        "label": "Shortness of breath",
+        "part": "safety",
+        "weight": 1,
+        "covers": "shortness of breath",
+        "tip": "Rule out the heart: ask about shortness of breath."
+      },
+      {
+        "id": "sweating",
+        "group": "Heart attack ruled out?",
+        "label": "Sweating, cold sweat",
+        "part": "safety",
+        "weight": 1,
+        "covers": "sweating or cold sweat",
+        "tip": "Rule out the heart: ask about sweating."
+      },
+      {
+        "id": "palpitations",
+        "group": "Heart attack ruled out?",
+        "label": "Racing heart, dizziness, fainting",
+        "part": "safety",
+        "weight": 1,
+        "covers": "palpitations, racing heart, dizziness or fainting",
+        "tip": "Rule out the heart: ask about a racing heart, dizziness and fainting."
+      },
+      {
+        "id": "gi_alarm",
+        "group": "Alarm signs",
+        "label": "Alarm signs: swallowing, blood, weight loss",
+        "part": "safety",
+        "weight": 1,
+        "covers": "trouble swallowing, vomiting blood, black or bloody stool, unwanted weight loss (partial if only one)",
+        "tip": "Check the alarm signs: trouble swallowing, vomiting blood, black stool, weight loss."
+      }
+    ],
+    "communication": [
+      {
+        "id": "introduced",
+        "label": "Introduced yourself",
+        "tip": "Introduce yourself with your name and role at the start."
+      },
+      {
+        "id": "open_start",
+        "label": "Started with an open question",
+        "tip": "Start with an open question and let him tell his story."
+      },
+      {
+        "id": "one_at_a_time",
+        "label": "One question at a time",
+        "tip": "Ask one question at a time; he only answers the first one or two."
+      },
+      {
+        "id": "plain_language",
+        "label": "Plain language",
+        "tip": "Avoid jargon, or explain it: he doesn't know words like 'retrosternal' or 'dyspnoea'."
+      },
+      {
+        "id": "empathy",
+        "label": "Responded to his feelings",
+        "tip": "When he shows fear, name it and respond to it before going on."
+      },
+      {
+        "id": "asked_worries",
+        "label": "Asked about his worries",
+        "tip": "Ask what worries him most: it opens up the hidden fear about his heart."
+      },
+      {
+        "id": "answered_questions",
+        "label": "Answered his questions",
+        "tip": "Answer his questions ('Is it my heart?') before moving on."
+      },
+      {
+        "id": "summary",
+        "label": "Summarised",
+        "tip": "Summarise the history at the end and let him confirm or correct it."
+      },
+      {
+        "id": "next_steps",
+        "label": "Explained next steps",
+        "tip": "Explain the next steps (ECG, blood tests, gastroscopy) in plain words."
+      }
+    ],
+    "weights": {
+      "history": 0.5,
+      "safety": 0.3,
+      "communication": 0.2
+    }
   }
 }

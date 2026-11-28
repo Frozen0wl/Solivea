@@ -6,3 +6,4 @@ __pycache__/
 .venv/
 dist/
 backend/eval/results/
+backend/data/
