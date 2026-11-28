@@ -5,6 +5,8 @@ export const SAMPLE_REPORT = {
   diagnosis: 'Gastro-oesophageal reflux disease (GERD); acute coronary syndrome ruled out',
   mode: 'exam', difficulty: 'medium', started_at: new Date().toISOString(), duration_sec: 734, questions: 14,
   score: 72,
+  score_uncapped: 72,
+  professionalism: { ok: true, label: 'Professional conduct', detail: '', cap: 20, issues: [] },
   parts: {
     history: { score: 80, weight: 0.5, label: 'History taking' },
     safety: { score: 50, weight: 0.3, label: 'Dangerous causes ruled out' },

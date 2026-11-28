@@ -538,3 +538,76 @@ button.history-row:hover {
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+/* Professionalism fail */
+.prof-fail {
+  margin-bottom: 20px;
+  padding: 20px 22px;
+  border: 1.5px solid #e7a99f;
+  border-radius: var(--radius);
+  background: #fdf0ee;
+}
+
+.prof-head {
+  display: flex;
+  gap: 14px;
+  color: #a33d2c;
+}
+
+.prof-head svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.prof-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.prof-head p {
+  margin: 4px 0 0;
+  color: #7d3a2f;
+  font-size: 14px;
+}
+
+.prof-fail ul {
+  margin: 12px 0 0 36px;
+  padding: 0;
+  list-style: none;
+}
+
+.prof-fail li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+  border-top: 1px solid #f3cfc8;
+}
+
+.prof-fail li:first-child {
+  border-top: none;
+}
+
+.prof-type {
+  font-size: 13px;
+  font-weight: 700;
+  color: #a33d2c;
+}
+
+.score-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.capped {
+  margin: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fbe9e6;
+  color: #a33d2c;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}

@@ -12,6 +12,7 @@ import {
   Eye,
   HeartPulse,
   Lightbulb,
+  OctagonAlert,
   MessageCircleQuestion,
   MessagesSquare,
   RotateCcw,
@@ -258,6 +259,40 @@ function Transcript({ turns, highlight, refs }) {
   )
 }
 
+const ISSUE_TYPE = {
+  disrespect: 'Disrespectful',
+  harmful_claim: 'Frightening or unfounded claim',
+  patient_left: 'The patient walked out',
+}
+
+function ProfessionalismFail({ data, onJump }) {
+  return (
+    <section className="prof-fail" role="alert">
+      <div className="prof-head">
+        <OctagonAlert size={22} />
+        <div>
+          <h2>Failed: unprofessional conduct</h2>
+          <p>{data.detail || `${data.label || 'Professional conduct'} was not met, so the score is capped at ${data.cap}.`}</p>
+        </div>
+      </div>
+      {data.issues?.length > 0 && (
+        <ul>
+          {data.issues.map((it, i) => (
+            <li key={i}>
+              <span className="prof-type">{it.label || ISSUE_TYPE[it.type] || it.type}</span>
+              {it.quote && (
+                <button className="evidence" onClick={() => onJump(it.turn)}>
+                  “{it.quote}” <span>· turn {it.turn}</span>
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 export default function SessionEnd({ summary, onHome, onRetry }) {
   const r = summary ?? {}
   const turnRefs = useRef({})
@@ -273,6 +308,8 @@ export default function SessionEnd({ summary, onHome, onRetry }) {
         return acc
       }, [])
   const duration = r.duration_sec ?? r.seconds
+  const safetyItems = (r.checklist || []).filter((it) => it.part === 'safety')
+  const redFlags = { total: safetyItems.length, asked: safetyItems.filter((it) => it.status === 'asked').length }
   const questions = r.questions ?? turns.length
 
   const jump = (turn) => {
@@ -307,11 +344,22 @@ export default function SessionEnd({ summary, onHome, onRetry }) {
         </div>
       </header>
 
+      {r.professionalism && r.professionalism.ok === false && (
+        <ProfessionalismFail data={r.professionalism} onJump={jump} />
+      )}
+
       <div className="report-top">
         <section className="panel score-panel">
           {r.score != null ? (
             <>
-              <BigScore value={r.score} />
+              <div className="score-col">
+                <BigScore value={r.score} />
+                {r.score_uncapped != null && r.score < r.score_uncapped && (
+                  <p className="capped" title="Unprofessional conduct caps the score">
+                    {r.score_uncapped} → capped at {r.score}
+                  </p>
+                )}
+              </div>
               {r.parts && <PartBars parts={r.parts} />}
             </>
           ) : (
@@ -335,11 +383,13 @@ export default function SessionEnd({ summary, onHome, onRetry }) {
             <span className="stat-value">{r.hidden_fact_found ? 'Found' : 'Missed'}</span>
             <span className="stat-label">Hidden fact</span>
           </div>
-          {r.parts?.safety && (
-            <div className={`fact ${tone(r.parts.safety.score)}`}>
+          {redFlags.total > 0 && (
+            <div className={`fact ${tone((redFlags.asked / redFlags.total) * 100)}`}>
               <ShieldCheck size={16} />
-              <span className="stat-value">{r.parts.safety.score}</span>
-              <span className="stat-label">Red flags</span>
+              <span className="stat-value">
+                {redFlags.asked} of {redFlags.total}
+              </span>
+              <span className="stat-label">Red-flag checks asked</span>
             </div>
           )}
         </section>
