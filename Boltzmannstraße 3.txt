@@ -1,0 +1,264 @@
+Okay.
+Also, wollen wir am Ende, du meintest der AI reagiert auf unsere Facial Expressions, also der Laptop macht ein Foto ab.
+Halt so, sagen wir so jede halbe Sekunde oder so.
+Es muss schnell sein.
+Wir haben in Computer Vision schon Real-Time Facial Expressions.
+Das geht.
+Und das ist so, hey, glücklich, nicht glücklich, so anxious und so weiter, das kann man schon messen.
+Wir können das nehmen und das ist auch real-time machbar.
+Und Data Generation ist auch Real Time machbar und ich glaube.
+Ich meine so Szenarien und Voice.
+Also Real-Time Voice, glaube ich, ist auch gelöst, bin mir aber nicht sicher.
+Es ist gelöst, aber es funktioniert nicht so gut wie wenn du erstmal ein AI-Antwort generieren lässt und dann das Audio machen.
+Weil ich gemerkt habe, dass wenn man da sitzt, dass die Sonne da eben kommen.
+Und und destroy everything.
+Wenn natürlich zu klein ist, können wir auch von nebenan eins nehmen.
+Das dauert ja nicht.
+Okay.
+Guck mal, wir können 11 Labs, die haben einen Real-Time-API und Mistro.
+Aber da das kostet halt.
+Aber so funktioniert.
+Ich habe schon einen API, glaube ich.
+Achso, ich sollte.
+Of course.
+Ich habe schon ein paar.
+Geld ist kein Problem.
+Ich würde sagen, wir können locker bis 100 Euro ausgeben.
+So jeweils.
+Okay.
+Ich bin der reine SML-Process.
+Was machen wir?
+Sind wir eine Webseite?
+Sind wir, was sind wir?
+Wir sind die Präsentation.
+Also für die Präsentation können wir einfach eine Webseite machen.
+Und dann können wir auch sagen, hey, es ist so eigentlich gedacht für mobil oder was weiß ich, VR.
+Wir machen einfach eine Web-App.
+Ja klar, also für Demo ist es Web-App, auf jeden Fall.
+Würde ich jetzt keine mobile mobile App machen.
+Und dann sagen wir, es ist für Discord, so du kannst es auch machen.
+Und dann, also Storyline ist es, zum Beispiel du bist als Student.
+Und dann, wenn ich auf dem Handy ein Web-App habe, dann ist es kacke.
+Also das würde ich nicht nutzen.
+So dann hast du so ein iOS-App oder Android-App und dann so ein bisschen Vision.
+Jetzt jetzt, also wir müssen es nicht machen.
+Aber wir killen das als Lightning-Kabel.
+Ich habe ein Lightning-Kabel.
+Echt?
+Ja, ja, ich hab doppelt.
+Je nehme hat mein Lightning-Kabel, weil ich es nicht brauche.
+1,8 Millionen.
+Ich habe mein Adapter verloren gestern.
+Bro, irgendwie passieren mir gerade schlechte Dinge.
+Jetzt müssen wir gewinnen.
+Schlechte Dinge.
+Ja, ganz schön.
+Wenn du dein Handy schon erlebt.
+Aber eigentlich sind ein Charger.
+Was haben wir in Kinderschalter?
+Okay, was?
+USB-C Caubaben.
+Aufgabenverteilung, Leute.
+By the way.
+Okay, so eine Kurve.
+Aufgabenverteilung.
+Aufgaben.
+Ich würde erstmal klar.
+Vor der Aufgabenverteilung.
+Ich habe ja vorhin mit Claud schon mal etwas gebrainstormed, so mehr oder weniger das, was wir jetzt besprochen haben.
+Und dann habe ich ihm nochmal die Slides gegeben von der Präsentation von Avelius.
+Und Avelius in den Slides schreiben, judges may talk to your patient themselves, live at the table.
+Das heißt wir müssen theoretisch im Worst Case dafür sorgen, dass wenn sie damit reden wollen, das ist auch so wählen.
+So habe ich es auch verstanden.
+Danke.
+Das ist für meinen Laptop.
+Can we do that?
+We can let's see.
+Ich werde die Charaktere vorstellen.
+Lass mal zuerst ein Szenario machen.
+Sowas habe ich auch eigentlich gemacht.
+Wo ist mein Lightning Cable?
+Lightning Cable?
+Ich habe keinen Lightning.
+Ach so, ich hab mich schon gewundert.
+Nein, nein, ich meine.
+Ich hab mich schon gewundert, warum hast du es?
+Du hast USB Cannon.
+Bro, wir haben es aufgenommen, okay?
+Okay.
+Ja, da werde ich das beweisen.
+Ich habe sowas schon gemacht.
+Das ist so so ein Agent.
+Der schaut, der schaut deinen Fenster, wie du erarbeitest.
+Und dann das verwendet auch JU, okay, das Decision Model.
+Crazy.
+Und dann, und dann sagt er, hey, da ist ein Interruption.
+So Interruptible Interruptible Voice Flow, Reactive Voice Flow, und dann antwort er, ja.
+Also den Pyperinhabition.
+Okay, cool.
+Aber bei Jew, weiß ich auch nicht, warum ihr das spricht man das so aus, ist nicht Jab?
+Keine Ahnung.
+Okay.
+Anyways.
+Wer kann Jab sagen?
+Das ist mehr angelehnt machen.
+Immer wenn ihr Drew sagt, denke ich an Israel.
+Aber okay.
+Ah, ja.
+Ups.
+Ups, ups, ups, delete, delete.
+Also.
+I stand with.
+Was sollte ich eigentlich sagen?
+Ah, ja genau.
+Wenn man das benutzt, dann ist das ja so vordefinierte Decisions, oder nicht?
+Also du sagst halt entweder eins von den vier oder halt sonstiges.
+Ich glaube, das ist, das ist unser Punkt.
+Wenn Melee sagt, AI ist langsam, das existiert schon.
+Es ist, weil sie diese Decision Generator sehr langsam machen.
+Wenn du ein Input gibst, ein Voice Input, das muss erstmal transkribiert werden, und dann gibst du das zu LLM und das lauert ja.
+Also du machst ein zwei LLM-Calls.
+Anstelle machst du eine Transcription, das geht schneller als LLM-Call und dann gibst du das direkt zu JU und wir machen unser Szenarien so auch Options.
+Also das sind vordefinierte Options.
+Ja, okay, tja, kann man machen.
+Dann vordefinte Options.
+Zum Beispiel, wenn du einen Szenario generierst, brauchst du oder so, und dann ja, nein, gelegentlich oder so, dann hast du die Options, volldefiniert.
+Und dann gibst du den JU, hey, die Frage ist gekommen, was soll, was soll die Antwort?
+Und dann sagt er, ab und zu.
+Und dann muss man nochmal fragen, ob und was bedeutet das.
+Wir sollten erstens auf jeden Fall, weil die Judges, die unsere Produkte bewerben werden, sind visually die Aufgaben nicht, die die Aufgaben gestellt haben.
+Das ist nicht bei jeder Hack hat man so.
+Wir sollten immer mit denen reden, dass sie unser Gesicht kennen.
+Und dass sie schon basically unsere Projekt kennen.
+Und dann können wir in unserer Vortrag nicht so viele Details geben.
+Das ist sehr outside of the box.
+Okay.
+I'm with you, I'm with you, I'm with you.
+Und dann, wir würden dann auch fragen, wären Sie offen für eine Live Demo nach unserer Präsentation, in den zwei Minuten Raum, wo sie uns Fragen stellen können, könnten sie unsere App ausprobieren.
+Und dann, weil wir haben gerade, ich würde sagen, noch die Zeit, etwas richtig funktionieren das zu bauen.
+Also eine von vier Leute würden das hinkriegen.
+Und so die Datensätze, die wir hier haben, ich würde nicht alle verwenden, sondern so drei, vier, weil man kann ja als Arzt sein Patient nicht ausdrücken.
+Oder wir könnten auch vielleicht so eine Menü machen, wo man eine bestimmte Krankheit wählen könnte.
+Dann würde man alle 175 Seiten verwenden.
+Je nachdem, ob wir Zeit haben.
+Lass das so als Bonus am Ende noch machen, wenn wir Zeit haben.
+Ich würde so ein Szenario komplett optimieren.
+Man kann die als Stop einfach lassen.
+Hey, we have so viele options.
+Aber zufällig klicken wir auch dann.
+Ja, du kannst ja einfach sagen, pick a random number from one to ten, seven, okay, let's go.
+So, wir könnten einen random Taster bauen.
+Literally random.
+Und dann kriegt man hier drauf, aber es ist deterministisch.
+Wie machen wir das jetzt?
+Wir brauchen, wir bauen jetzt ein konkreter File am Anfang.
+Wir geben den AI so ein perfektes Prompt, dass er quasi a persönlichkeit hat und alle mögliche Fragen beantworten kann.
+Wenn wir das live demo machen, wir testen wie schnell Facial Expression Dings funktioniert.
+Was wir eigentlich auch machen könnten, ist es diese AI Faces.
+AI Faces als Patient, dann siehst du.
+Ja genau, das meinte ich ja auch.
+Also du hast ja diese Videos und dann ist es so interactive und das geile ist bei AI-Videos, du kannst so ein Start frame und ein Endframe setzen.
+Und dann kannst du halt immer das Video so generieren, als würdest du so von einem Ort zum anderen so flüssig fließen.
+Und immer wieder wenn dann die Conversation beginnt, dann freest der Frame.
+Du siehst nur diesen Avatar und du redest halt mit diesem Avatar dann.
+So habe ich nicht ganz gecheckt.
+Meinst du, ein Avatar zu haben oder is das ein AI-Video?
+Also, es ist beides.
+Du kannst dir das wie folgt vorstellen.
+We can scenario, and this scenario is then so zum Beispiel that patient gestor is and you must have familiar that is the first scene so opening scene, comes in the corridor.
+And I come so to you, the nurse, and say so here, yeah, unfortunately he died.
+Now so would you like to tell the patient yourself or should I join you?
+And then it's from this room to the other round.
+And what's idea, start that we so a clip from arrested development or so named for the schlecht teil, machen wir es einfach for the schlechten teil so that we use a character new video generation, where the arts and so that your husband died.
+Okay, wasted must not.
+Savelius?
+Savilius?
+I don't know.
+Sorry, this is Solivare.
+Solidaire, that's why we nut Solimere.
+And then we can technically present.
+So this intro-szene, demo with erklären.
+But so that can also 10 seconds, damit we all know.
+So the patient, so ein rave, unpatient or was auch immer.
+Könnten wir auch die Krankheiten haben, wie das was da auf der ersten Seite gelistet war.
+Dann sucht derjenige der Üben will sich aus.
+And then we optionen wie recognize facial expression, recognize a video haben soll or nicht.
+Das hätte man als die vier Optionen.
+And then gibt es auch random Tasten.
+Ob der Patient einen Wasser haben würde?
+Ob das Interaction with the Patient nur voice-to-voice sein soll oder ob der Patient an AI Avatar haben soll.
+AI Avatar is glaube ich the English.
+We must, ich würde sagen, heute the product to end bow and then the ersten fragen.
+We must have a demo bauen.
+Ja, eine Prototyp.
+Genau.
+Also eine Demo ist ein Produkt, der für unseren Fall funktioniert.
+Ja.
+Das machen wir.
+Ich frage diese Ärzte, ob sie das ausprobieren kann.
+Und dann sagen wir Testet bei Doctors.
+Okay, das können wir jetzt auch später überlegen.
+Ich meine, wir sind ja jetzt, glaube ich, alle mehr oder weniger on the same page.
+Jetzt ist die Frage nur, wer macht was.
+Ich kann zum Beispiel dieses Video generieren übernehmen, aber bevor wir das machen, müssen wir uns glaube ich auf ein konkretes Szenario und eine Art Skript einigen.
+Sonst kann ich die Videos, also zumindest sollten wir die Character uns überlegen, damit wir Base Images für die Character haben.
+Dann kann ich halt für die verschiedenen Szenarien die Clips generieren.
+Die Frage ist ein bisschen, wie wir das mit diesem Avatar machen, weil so Lippen bewegen und so kann ich jetzt nicht in der Videogenerierung drin machen, das müssen wir dann irgendwie separat.
+Es gibt auch noch, also du kannst einfach einen Avatar generieren.
+Du hast ein Image, AI-In-Minder drin, dann kannst du Talken drüber projektieren.
+Okay.
+Das heißt, du brauchst von mir dann nur so dieses Hin- und Her-Zoom und die eigentliche Kommunikation beim Freeze Frame könntest du da.
+Also bei Freeze, ich glaube bei Freeze Frame nicht, also du gibst mir einfach ein Image.
+Ich würde sagen ein Porträt.
+Ja.
+Und dann dabei bleiben wir.
+Genau, genau, also das meinte ich auch so.
+Das quasi, wenn wir von einem Teil von dem Video zu der nächsten Stage gehen, gibt es halt am Ende diesen letzten Frame und den letzten Frame gebe ich dir und du embeddest dann diesen Avatar da rein.
+Dann ist es smooth.
+Funktioniert das gut?
+Also mit dem Avatar weiß ich nicht.
+Müsste gehen, ja.
+Sieht der Avatar dann realistisch aus?
+Muss ja nicht sein.
+Nein, muss ich ehrlich sein.
+Okay.
+Aber Computer Vision ist schon so ein Fragen.
+Geht das schnell mit Facial Expression Recognition?
+Wir könnten das Basic jetzt mal bauen und dann.
+Kann ich mal machen.
+Dann okay, dann müssen wir ungefähr so, du, du benutzt halt die Patient Data, um so ein Modell zu tun.
+Ach, wir sollten uns das Szenario jetzt aussuchen.
+Ist okay, das machen wir jetzt und ihr arbeitet an eurem Ding.
+Und dann, wenn wir mit dem Szenario fertig sind, vorstellen, stellen wir das.
+Oder brauchst du es?
+Und dann können wir schon.
+Also ich programmiere wie der AI anforder, oder?
+Falls ich das machen soll, dann ja.
+Ich könnte jetzt direkt eine Web UI design nach einer halben Stunde.
+Falls ihr das unternehmen wollt.
+Die Frage ist ein bisschen so, also wie ich es mir gerade vorstelle, ist, wir haben so Default Options und die Default Options optimieren wir.
+Dann gibt es so sonstiges, falls die halt irgendetwas sagen, was zu keinem von den Options gehört.
+Und dann haben wir halt für Optionen sonstiges irgendwas.
+Dann haben wir wirklich irgendein Underlying Model oder so.
+Es muss nichts verrücktes sein.
+Aber dass wir halt behaupten können, wir hätten es auf irgendwelchen Daten trainiert.
+Und das wäre halt mein Vorschlag, das du jetzt machst, weil du hast ja sowieso diese Daten jetzt gesammelt.
+Und das UI und so ist ja in einer Stunde gemacht, glaube ich.
+Wenn wir dann das Szenario haben.
+Oder glaubst du was anderes macht mehr Sinn?
+Also ich würde denken, jetzt wir suchen einen Charakter aus, so unpatient und dann eine Krankheit.
+Und dann kann ich direkt das Szenario, das AI-Prompt dafür optimieren.
+Okay.
+Und dann haben wir direkt eine funktionierende Waffen.
+Dann brauche ich aber noch so 15 Minuten.
+Ja, und in der 15 Minuten mache ich das Website rein.
+Okay.
+Agreed you mit diesem irgendwie der Familie sagen, dass der relativ gestorben ist?
+Oder so wir brauchen irgendwas, was emotional ist.
+Ich werde noch etwas recherchieren.
+Wir haben nur 15 Minuten.
+Okay, so schön.
+Also es muss schon so funny, aber auch nicht so.
+Es darf nichts zu tun.
+Manche Leute verletzen, weil manche Leute nehmen sowas ernst.
+Okay, so.
