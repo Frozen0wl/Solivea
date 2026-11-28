@@ -1,0 +1,240 @@
+{
+  "about": "Cases from the doctor contact's PDFs that are planned but not built yet. The Practice page lists them; clicking one says it is not fully built and offers the Marquardt case. When a case gets built, add cases/<id>.json and remove it here.",
+  "ready_alternative": "marquardt",
+  "cases": [
+    {
+      "id": "breiter",
+      "name": "Paul Breiter",
+      "age": 61,
+      "sex": "male",
+      "title": "Chest pressure since this morning",
+      "door_note": "Man, 61, chest pain since this morning",
+      "diagnosis": "Acute coronary syndrome",
+      "source": "Düsseldorf Fälle",
+      "note": "Name in the source is Paul Breitner, a famous footballer, so it is changed to Breiter."
+    },
+    {
+      "id": "willms",
+      "name": "Florian Willms",
+      "age": 42,
+      "sex": "male",
+      "title": "Stabbing chest pain into the neck",
+      "door_note": "Man, 42, chest pain since this morning",
+      "diagnosis": "Acute coronary syndrome",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "roelf",
+      "name": "Angelika Rölf",
+      "age": 37,
+      "sex": "female",
+      "title": "Twisted ankle at tennis",
+      "door_note": "Woman, 37, painful right ankle since yesterday",
+      "diagnosis": "Ankle fracture",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "nordhaus",
+      "name": "Anita Nordhaus",
+      "age": 67,
+      "sex": "female",
+      "title": "Burning after a fatty meal, afraid of cancer",
+      "door_note": "Woman, 67, chest and upper belly pain since last night",
+      "diagnosis": "Reflux disease (GERD); oesophageal cancer feared",
+      "source": "Düsseldorf Fälle + GERD Paktin Protokoll (alternative variant)",
+      "note": "Same illness as Markus Reckmann, a different person and fear."
+    },
+    {
+      "id": "wueller",
+      "name": "Maja Wüller",
+      "age": 46,
+      "sex": "female",
+      "title": "Racing heart and dizziness",
+      "door_note": "Woman, 46, attacks of a racing heart since this morning",
+      "diagnosis": "Overactive thyroid (hyperthyroidism)",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "becker",
+      "name": "Tobias Becker",
+      "age": 36,
+      "sex": "male",
+      "title": "Nervous stomach and a racing heart",
+      "door_note": "Man, 36, racing heart and stomach trouble since this morning",
+      "diagnosis": "Functional dyspepsia (irritable stomach)",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "fechner",
+      "name": "Henri Fechner",
+      "age": 68,
+      "sex": "male",
+      "title": "Painless lump in the neck, losing weight",
+      "door_note": "Man, 68, swollen lymph node in the neck",
+      "diagnosis": "Hodgkin lymphoma",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "meisen",
+      "name": "Birgit Meisen",
+      "age": 56,
+      "sex": "female",
+      "title": "Exhausted and in pain during chemotherapy",
+      "door_note": "Woman, 56, groin pain and exhaustion for two weeks",
+      "diagnosis": "Side effects of chemotherapy",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "scholten",
+      "name": "Andreas Scholten",
+      "age": 33,
+      "sex": "male",
+      "title": "Headache from the neck into the arm",
+      "door_note": "Man, 33, headache for four days",
+      "diagnosis": "Functional cervical spine syndrome",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "stettner",
+      "name": "Maria Stettner",
+      "age": 62,
+      "sex": "female",
+      "title": "Cramping belly pain since last night",
+      "door_note": "Woman, 62, upper belly pain since last night",
+      "diagnosis": "Acute gastroenteritis",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "reuters",
+      "name": "Gisela Reuters",
+      "age": 63,
+      "sex": "female",
+      "title": "Sudden pain around the navel after breakfast",
+      "door_note": "Woman, 63, belly pain for one and a half hours",
+      "diagnosis": "Mesenteric infarction",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "kazmarek",
+      "name": "Dieter Kazmarek",
+      "age": 59,
+      "sex": "male",
+      "title": "Stomach pain whenever he eats",
+      "door_note": "Man, 59, belly pain getting worse for weeks",
+      "diagnosis": "Flare of chronic pancreatitis",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "hagen",
+      "name": "Rose-Marie Hagen",
+      "age": 61,
+      "sex": "female",
+      "title": "Colicky pain under the right ribs",
+      "door_note": "Woman, 61, pain in the upper right belly",
+      "diagnosis": "Gallstone in the bile duct (choledocholithiasis)",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "hammers",
+      "name": "Silvia Hammers",
+      "age": 63,
+      "sex": "female",
+      "title": "Throbbing headache for three days",
+      "door_note": "Woman, 63, headache on both sides for three days",
+      "diagnosis": "Uncontrolled diabetes and high blood pressure",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "wegner",
+      "name": "Gaby Wegner",
+      "age": 59,
+      "sex": "female",
+      "title": "Nausea and pain after antibiotics",
+      "door_note": "Woman, 59, nausea and pain",
+      "diagnosis": "Acute kidney infection (pyelonephritis)",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "meyer",
+      "name": "Henrike Meyer",
+      "age": 63,
+      "sex": "female",
+      "title": "Sudden dizziness on a walk",
+      "door_note": "Woman, 63, dizziness for one hour",
+      "diagnosis": "Underactive thyroid (hypothyroidism)",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "westphalen",
+      "name": "Petra Westphalen",
+      "age": 43,
+      "sex": "female",
+      "title": "Fainted in the bathroom",
+      "door_note": "Woman, 43, fainted this morning",
+      "diagnosis": "Deep vein thrombosis",
+      "source": "Düsseldorf Fälle",
+      "note": "Same illness as Markus Marquardt, but she comes in after fainting."
+    },
+    {
+      "id": "schiller",
+      "name": "Michaela Schiller",
+      "age": 55,
+      "sex": "female",
+      "title": "Always tired, up at night",
+      "door_note": "Woman, 55, tired for weeks",
+      "diagnosis": "Obstructive sleep apnoea",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "fischelmann",
+      "name": "Astrid Fischelmann",
+      "age": 55,
+      "sex": "female",
+      "title": "Back pain shooting into the leg",
+      "door_note": "Woman, 55, low back pain since yesterday",
+      "diagnosis": "Slipped disc",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "rosenthal",
+      "name": "Naomi Rosenthal",
+      "age": 48,
+      "sex": "female",
+      "title": "Pain moving to the lower right belly",
+      "door_note": "Woman, 48, lower right belly pain for two to three days",
+      "diagnosis": "Acute appendicitis",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "bach",
+      "name": "Popple Bach",
+      "age": 55,
+      "sex": "male",
+      "title": "Attacks of breathlessness and dry cough",
+      "door_note": "Man, 55, breathless attacks since this morning",
+      "diagnosis": "Bronchial asthma",
+      "source": "Düsseldorf Fälle",
+      "note": "Name as written in the source."
+    },
+    {
+      "id": "bergner",
+      "name": "Jens Bergner",
+      "age": 38,
+      "sex": "male",
+      "title": "Cough with green phlegm for six days",
+      "door_note": "Man, 38, cough and sore throat for six days",
+      "diagnosis": "Pneumonia",
+      "source": "Düsseldorf Fälle"
+    },
+    {
+      "id": "wagenbach",
+      "name": "Sabine Wagenbach",
+      "age": 45,
+      "sex": "female",
+      "title": "Sudden colicky pain in the right side",
+      "door_note": "Woman, 45, right flank pain for one and a half hours",
+      "diagnosis": "Kidney stone (urolithiasis)",
+      "source": "Düsseldorf Fälle"
+    }
+  ]
+}
