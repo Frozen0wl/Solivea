@@ -1,11 +1,65 @@
+import { createReadStream, statSync } from 'node:fs'
+import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url))
 
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
+}
+
+/**
+ * Serve the presentation (../presentation) at /presentation/ and the avatar files it uses
+ * (../pipeline/assets) at /pipeline/assets/, on the same origin as the app, so the presentation can
+ * embed the live app. Supports Range requests (the intro video is ~45 MB).
+ */
+function serveDirs(mounts) {
+  return {
+    name: 'solivea-serve-dirs',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = decodeURIComponent((req.url || '').split('?')[0])
+        const mount = Object.keys(mounts).find((m) => url.startsWith(m))
+        if (!mount) return next()
+        let rel = url.slice(mount.length) || 'intro.html'
+        const root = mounts[mount]
+        const file = normalize(join(root, rel))
+        if (!file.startsWith(root)) return next()
+        let st
+        try {
+          st = statSync(file)
+          if (st.isDirectory()) return res.writeHead(302, { Location: url.replace(/\/?$/, '/') + 'intro.html' }).end()
+        } catch {
+          return next()
+        }
+        const type = TYPES[extname(file).toLowerCase()] || 'application/octet-stream'
+        const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '')
+        if (range) {
+          const start = range[1] ? +range[1] : 0
+          const end = range[2] ? Math.min(+range[2], st.size - 1) : st.size - 1
+          res.writeHead(206, {
+            'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
+            'Content-Range': `bytes ${start}-${end}/${st.size}`,
+          })
+          createReadStream(file, { start, end }).pipe(res)
+        } else {
+          res.writeHead(200, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': st.size })
+          createReadStream(file).pipe(res)
+        }
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    serveDirs({ '/presentation/': here('../presentation'), '/pipeline/assets/': here('../pipeline/assets') }),
+  ],
   resolve: {
     alias: {
       // Patient media layer lives in pipeline/web; we use its browser libs directly.

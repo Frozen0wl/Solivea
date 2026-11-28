@@ -5,6 +5,8 @@ import SessionEnd from './screens/SessionEnd.jsx'
 import ExamSetup from './components/ExamSetup.jsx'
 import { SAMPLE_REPORT } from './lib/sampleReport.js'
 
+const EMBEDDED = new URLSearchParams(location.search).has('embed')
+
 export default function App() {
   const [view, setView] = useState(() =>
     // #report-demo shows the results screen with sample data (for design work without an exam).
@@ -15,6 +17,41 @@ export default function App() {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [view.name])
+
+  // Embed mode (?embed=1): the presentation (presentation/intro.html) shows the live app in an iframe.
+  // It sends {type: 'solivea:start', difficulty, camera} to open the talk screen and
+  // {type: 'solivea:reset'} to go back home; Esc here tells it to take over again.
+  useEffect(() => {
+    if (!EMBEDDED) return
+    const toParent = (msg) => window.parent.postMessage(msg, location.origin)
+    const onMessage = (e) => {
+      if (e.origin !== location.origin || e.source !== window.parent) return
+      if (e.data?.type === 'solivea:start') {
+        setExamSetupOpen(false)
+        setView({
+          name: 'talk',
+          config: { mode: 'exam', difficulty: e.data.difficulty || 'medium', camera: !!e.data.camera },
+          key: Date.now(),
+        })
+      } else if (e.data?.type === 'solivea:reset') {
+        setExamSetupOpen(false)
+        setView({ name: 'home' })
+      }
+    }
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      toParent({ type: 'solivea:back' })
+    }
+    window.addEventListener('message', onMessage)
+    window.addEventListener('keydown', onKey, true) // capture: before modals use Esc
+    toParent({ type: 'solivea:ready' })
+    return () => {
+      window.removeEventListener('message', onMessage)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [])
 
   const openReport = async (id) => {
     try {
@@ -34,6 +71,7 @@ export default function App() {
   if (view.name === 'talk') {
     return (
       <TalkScreen
+        key={view.key}
         config={view.config}
         onEnd={(summary) => setView({ name: 'end', summary })}
       />

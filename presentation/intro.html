@@ -12,6 +12,8 @@
   Keys: Space pause/resume · → next scene · ← previous scene · R restart · F fullscreen
   Put the filmed intro scene next to this file as intro.mov (or change CONFIG.introVideo below).
   Open with ?from=3 to start at scene 3 when rehearsing.
+  Live demo: open http://localhost:5174/presentation/ (app dev server running). After the avatar scene the real app
+  fades in; Esc in the app comes back. ?nolive uses the screenshot tour instead.
 */
 :root {
   --bg: #0b1d42;
@@ -54,6 +56,14 @@ body.running { cursor: none; }
 .title { font-family: var(--serif); font-weight: 400; font-size: clamp(34px, 5.4vw, 84px); line-height: 1.02; letter-spacing: -.01em; }
 .title em { color: var(--accent); }
 .note { color: var(--muted); font-size: clamp(11px, .95vw, 14px); }
+
+/* ---------- live: the real app in an iframe ---------- */
+#live { padding: 0; }
+#liveFrame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #f4f7f8; }
+#liveHint { position: absolute; right: 18px; bottom: 14px; padding: 6px 12px; border-radius: 999px; background: rgba(11, 29, 66, .72);
+  color: #fff; font-size: 12px; letter-spacing: .02em; opacity: 0; transition: opacity .8s var(--ease); pointer-events: none; }
+#liveHint.in { opacity: 1; }
+body.live #progress, body.live #pausedHint { opacity: 0; }
 
 /* ---------- start ---------- */
 #start { z-index: 10; cursor: pointer; text-align: center; }
@@ -290,6 +300,12 @@ body.paused #pausedHint { opacity: 1; }
   </div>
 </section>
 
+<section class="scene" id="live">
+  <!-- the running app (localhost:5174/?embed=1), loaded at page load so the switch has no wait -->
+  <iframe id="liveFrame" title="Solivea, live" allow="microphone; camera; autoplay; fullscreen"></iframe>
+  <div id="liveHint">Esc · back to the presentation</div>
+</section>
+
 <section class="scene" id="app">
   <div class="app">
     <div class="browser r">
@@ -418,6 +434,10 @@ const CONFIG = {
   introVideo: "intro.mov",                       // the filmed junior-doctor scene, next to this file
   face: "../pipeline/assets/faces/markus/neutral.png",   // Markus, the patient the talk screen uses
   idle: "../pipeline/assets/idle/markus/neutral.mp4",    // his idle loop, used automatically once it exists
+  // Live demo: after the avatar scene the real app fades in and an exam starts with Markus. Esc returns.
+  // Needs the presentation opened from the app's dev server: http://localhost:5174/presentation/
+  // If the app doesn't answer, the screenshot tour ("app" scene) plays instead.
+  live: { url: "/?embed=1", difficulty: "medium", camera: false },
   // Doctor test. Text in [brackets] is shown in orange as a placeholder: replace with the real facts.
   doctors: {
     count: "[N]",
@@ -435,6 +455,7 @@ const ph = (s) => s.replace(/\[([^\]]+)\]/g, '<span class="ph">[$1]</span>');
 
 // ---------- pausable timeline ----------
 let paused = false, runId = 0, current = -1, started = false;
+let liveReady = false, liveShown = false;   // live demo: app answered / was shown in this run
 const ABORT = Symbol("abort");
 function wait(ms) {
   const id = runId;
@@ -542,7 +563,26 @@ const SCENES = [
       await wait(6500);
     } },
 
-  { id: "app", async run(s) {
+  { id: "live", skip: () => !liveReady, async run(s) {
+      // crossfade from Markus's portrait into the live talk screen, then wait for Esc in the app
+      liveShown = true;
+      document.body.classList.add("live");
+      const frame = $("#liveFrame");
+      frame.contentWindow.postMessage({ type: "solivea:start", difficulty: CONFIG.live.difficulty, camera: CONFIG.live.camera }, location.origin);
+      frame.focus();
+      $("#liveHint").classList.add("in");
+      setTimeout(() => $("#liveHint").classList.remove("in"), 4000);
+      try {
+        await liveBack();
+      } finally {
+        document.body.classList.remove("live");
+        // after the fade-out, send the app home so the mic and the patient stop
+        setTimeout(() => frame.contentWindow?.postMessage({ type: "solivea:reset" }, location.origin), 1200);
+        window.focus();
+      }
+    } },
+
+  { id: "app", skip: () => liveShown, async run(s) {
       // real screenshots of the running app (presentation/ui/), one technical challenge per part
       const steps = [
         { shots: ["home", "setup"], title: "Pick your patient.",
@@ -679,7 +719,9 @@ function resetScene(s) {
   s.querySelectorAll("video").forEach((v) => { if (v !== vid) { v.pause(); v.classList.remove("show"); } });
 }
 async function goTo(i) {
+  const dir = i >= current ? 1 : -1;
   i = Math.max(0, Math.min(SCENES.length - 1, i));
+  while (SCENES[i]?.skip?.() && i + dir >= 0 && i + dir < SCENES.length) i += dir;   // live demo or its fallback
   runId++; current = i;
   document.querySelectorAll(".scene").forEach(resetScene);
   if (i !== 0) vid.pause();
@@ -709,10 +751,31 @@ addEventListener("keydown", (e) => {
   if (e.key === " ") { e.preventDefault(); setPaused(!paused); }
   else if (e.key === "ArrowRight" || e.key === "PageDown") { setPaused(false); goTo(current + 1); }
   else if (e.key === "ArrowLeft" || e.key === "PageUp") { setPaused(false); goTo(current - 1); }
-  else if (e.key === "r" || e.key === "R") { setPaused(false); goTo(0); }
+  else if (e.key === "r" || e.key === "R") { setPaused(false); liveShown = false; goTo(0); }
 });
 if (new URLSearchParams(location.search).has("still")) document.head.insertAdjacentHTML("beforeend", "<style>*,*::before,*::after{transition:none!important}</style>");
 if (new URLSearchParams(location.search).has("autostart")) start();   // for rehearsal / screenshots
+// ---------- live app ----------
+// Resolves when the app says "back" (Esc), or aborts like wait() when the presenter jumps scenes.
+function liveBack() {
+  const id = runId;
+  return new Promise((res, rej) => {
+    const onMsg = (e) => { if (e.origin === location.origin && e.data?.type === "solivea:back") done(res); };
+    const guard = setInterval(() => { if (id !== runId) done(() => rej(ABORT)); }, 200);
+    function done(fn) { removeEventListener("message", onMsg); clearInterval(guard); fn(); }
+    addEventListener("message", onMsg);
+  });
+}
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin) return;
+  if (e.data?.type === "solivea:ready") liveReady = true;
+  // Esc while the app is live but its scene is no longer current (e.g. after a jump): just refocus
+  if (e.data?.type === "solivea:back" && !document.body.classList.contains("live")) window.focus();
+});
+$("#liveFrame").src = CONFIG.live.url;
+// ?nolive = rehearse with the screenshot tour instead of the live app
+if (new URLSearchParams(location.search).has("nolive")) $("#liveFrame").removeAttribute("src");
+
 // preload the patient's portrait
 { const l = document.createElement("link"); l.rel = "preload"; l.as = "image"; l.href = CONFIG.face; document.head.appendChild(l); }
 </script>
