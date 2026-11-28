@@ -11,12 +11,13 @@
   Solivea pitch deck. Run it with:  python3 presentation/serve.py  → http://127.0.0.1:8200
   (the server hands the deck the demo password from .env, so the embedded demo signs in by itself)
 
-  Flow: click → intro film → it shrinks into the corner → pitch slides → it zooms back in → Retry
-        → zoom-back film → live demo, signed in → "Avelios" becomes "Solivea".
+  Flow (3 min: 30 s film, 90 s demo, about 60 s spoken): click → intro film ("mission failed") → Retry
+        → zoom-back film → live demo, signed in → proof: the five hard parts, measured
+        → "Avelios" becomes "Solivea". The earlier pitch slides come after the end, as backup for Q&A.
   Keys: → / Space / PageDown next · ← / PageUp back · R restart · F fullscreen
         In the demo, keys go to the app (hold Space to talk); leave it with "Finish" bottom right.
-  Rehearse from scene N with ?from=N (1 intro · 2 built · 3 material · 4 tech · 5 vision · 6 feedback
-  · 7 retry · 8 demo · 9 end).
+  Rehearse from scene N with ?from=N (1 intro · 2 retry · 3 demo · 4 proof · 5 end;
+  backup: 6 built · 7 material · 8 tech · 9 feedback).
 */
 :root {
   --bg: #f6f8f9;
@@ -179,11 +180,33 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 .decision b { display: block; font-size: clamp(13px, 1.1vw, 18px); font-weight: 700; }
 .decision p { margin-top: 6px; color: var(--muted); font-size: clamp(12px, .98vw, 16px); line-height: 1.42; }
 
-/* ---------- 5 · vision ---------- */
-.vision .title { max-width: 28ch; }
-#crowd { display: block; width: 100%; height: 24vh; margin-top: 5vh; }
-.crowd-legend { display: flex; justify-content: space-between; gap: 20px; margin-top: 12px; font-size: clamp(12px, 1vw, 16px); color: var(--muted); }
-.crowd-legend b { color: var(--ink); font-weight: 600; }
+/* ---------- proof: the five hard parts, measured (after the demo) ---------- */
+.proof { display: grid; gap: 2.4vh; }
+.proof .title { font-size: clamp(34px, 3.8vw, 64px); }
+.proof-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 4vw; }
+.proof-head .meta { color: var(--muted); font-size: clamp(12px, 1vw, 16px); line-height: 1.45; max-width: 34ch; text-align: right; }
+.rows { display: grid; gap: 1vh; }
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr) minmax(150px, .9fr); align-items: center; gap: 2.4vw;
+  padding: 1.2vh clamp(16px, 1.8vw, 30px); }
+.prow .pname { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: clamp(14px, 1.3vw, 22px); }
+.prow .pn { width: 1.7em; height: 1.7em; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-deep); font-size: .72em; }
+.prow p { color: var(--muted); font-size: clamp(12px, 1vw, 17px); line-height: 1.4; }
+.prow .pstat { text-align: right; }
+.prow .pstat b { display: block; font-family: var(--serif); font-weight: 400; font-size: clamp(28px, 2.8vw, 48px); line-height: 1;
+  font-variant-numeric: tabular-nums; }
+.prow .pstat span { display: block; margin-top: 4px; font-size: clamp(10px, .8vw, 13px); font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--accent-deep); }
+.proof-foot { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1.6vw; }
+.quote, .persona { padding: 2vh clamp(16px, 1.8vw, 30px); }
+.quote { display: flex; flex-direction: column; justify-content: center; }
+.quote blockquote { font-family: var(--serif); font-style: italic; font-size: clamp(18px, 1.8vw, 32px); line-height: 1.2; }
+.quote figcaption { margin-top: 8px; color: var(--muted); font-size: clamp(12px, .95vw, 15px); }
+.persona b { font-size: clamp(13px, 1.1vw, 18px); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.chips span { padding: .35em .9em; border-radius: 999px; background: var(--accent-soft); color: var(--accent-deep); font-weight: 600;
+  font-size: clamp(11px, .9vw, 15px); }
+.persona p { color: var(--muted); font-size: clamp(12px, .95vw, 15px); line-height: 1.4; }
 
 /* ---------- 6 · feedback ---------- */
 .fb { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5vw; align-items: center; }
@@ -234,6 +257,10 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 @media (max-width: 860px) {
   .two, .material, .fb { grid-template-columns: 1fr; }
   .decisions { grid-template-columns: 1fr; }
+  .prow, .proof-foot { grid-template-columns: 1fr; }
+  .prow .pstat { text-align: left; }
+  .proof-head { flex-direction: column; align-items: flex-start; }
+  .proof-head .meta { text-align: left; }
 }
 </style>
 </head>
@@ -301,13 +328,25 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
   </div>
 </section>
 
-<!-- 5 · vision -->
-<section class="scene pitch" id="s-vision">
-  <div class="slide vision">
-    <div class="eyebrow r">Where we're going</div>
-    <h1 class="title r">Thousands of active users,<br><em>practising before it matters.</em></h1>
-    <canvas id="crowd" class="r"></canvas>
-    <div class="crowd-legend r"><span><b>Today:</b> working software, built on real exam cases</span><span><b>Next:</b> thousands of students and doctors</span></div>
+<!-- proof: the five hard parts, measured (shown after the demo, filled from PROOF below) -->
+<section class="scene" id="s-proof">
+  <div class="slide proof">
+    <div class="proof-head">
+      <div>
+        <div class="eyebrow r">The five hard parts, measured</div>
+        <h1 class="title r">Not one <em>lucky run.</em></h1>
+      </div>
+      <p class="meta r" id="proofMeta"></p>
+    </div>
+    <div class="rows" id="proofRows"></div>
+    <div class="proof-foot">
+      <figure class="quote card r"><blockquote id="proofQuote"></blockquote><figcaption id="proofWho"></figcaption></figure>
+      <div class="persona card r">
+        <b>Same facts, three personalities</b>
+        <div class="chips"><span>Talkative</span><span>Ordinary</span><span>Guarded</span></div>
+        <p id="proofPersona"></p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -410,6 +449,27 @@ const REPORT = {   // frontend/src/lib/sampleReport.js: the results screen's rea
     "Rule out cardiac causes: pain on exertion and shortness of breath were not asked.",
     "Summarise what you heard before ending the conversation.",
   ],
+};
+
+const PROOF = {   // backend/eval/run_eval.py, run 2026-11-28_223150 (eval/results/ is git-ignored);
+                  // turn-taking from pipeline/README.md "Measured". Re-run the eval and update before the pitch.
+  meta: "6 full exams at all three levels · 210 patient replies · every reply checked by rules and a second model",
+  rows: [          // { name, text, stat, unit }
+    // Latency is the time until his reply is ready (text). Replace with end to end (release Space → first sound) once measured.
+    { name: "Latency", stat: "1.6 s", unit: "median reply",
+      text: "Measured across all 210 replies. 95% are ready within 2.4 s." },
+    { name: "Selective disclosure", stat: "6 / 6", unit: "hidden fact on cue",
+      text: "His twin brother's heart attack comes out only when you ask, at every level. Medical jargon from him: 0 times." },
+    { name: "Consistency", stat: "0", unit: "invented facts",
+      text: "A second model read all 6 exams against the case file: no made-up symptoms, 2 small slips in 210 replies." },
+    { name: "Turn-taking", stat: "0.6 s", unit: "back after you cut in",
+      text: "Hold Space while he talks and he stops mid-sentence. Voice and face are ready for the next answer in 0.6 s." },
+    { name: "Evaluation", stat: "96 s", unit: "per full test run",
+      text: "One command replays all 6 exams and checks every reply, fast enough to run after every change." },
+  ],
+  quote: "“This is way better than the slow alternative I had to use previously.”",
+  who: "A doctor who tested Solivea",
+  persona: "Same case file at every level. The guarded Markus plays things down four times as often as the talkative one.",
 };
 /* ===================================================== */
 
@@ -524,41 +584,8 @@ async function anagram(w, from, to, ms = 1600) {
   w.innerHTML = [...to].map((c) => `<span>${c}</span>`).join("") + `<span class="dot">.</span>`;
 }
 
-// ---------- the crowd: one dot today, thousands next ----------
-function crowd(canvas) {
-  const id = runId, dpr = Math.min(2, devicePixelRatio || 1);
-  const W = canvas.clientWidth, H = canvas.clientHeight;
-  canvas.width = W * dpr; canvas.height = H * dpr;
-  const g = canvas.getContext("2d"); g.scale(dpr, dpr);
-  const gap = Math.max(9, Math.round(W / 110)), r = gap * 0.26;
-  const cols = Math.floor(W / gap), rows = Math.floor(H / gap);
-  const ox = (W - (cols - 1) * gap) / 2, oy = (H - (rows - 1) * gap) / 2;
-  const sx = ox, sy = oy + Math.floor(rows / 2) * gap;   // "today": the first dot, left middle
-  const dots = [];
-  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-    const px = ox + x * gap, py = oy + y * gap;
-    dots.push({ px, py, d: Math.hypot(px - sx, (py - sy) * 1.6) + Math.random() * gap * 6 });
-  }
-  const maxD = Math.max(...dots.map((d) => d.d));
-  const t0 = performance.now(), hold = 1300, grow = 3600;
-  (function f(now) {
-    if (id !== runId) return;
-    const t = Math.max(0, Math.min(1, (now - t0 - hold) / grow)), reach = (1 - Math.pow(1 - t, 2.2)) * maxD;
-    g.clearRect(0, 0, W, H);
-    for (const d of dots) {
-      const lit = d.d <= reach;
-      g.fillStyle = lit ? "rgba(42,157,143,.85)" : "#dde5e9";
-      g.beginPath(); g.arc(d.px, d.py, r, 0, Math.PI * 2); g.fill();
-    }
-    g.fillStyle = "#1f7a6f"; g.beginPath(); g.arc(sx, sy, r * 1.9, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = "rgba(42,157,143,.35)"; g.lineWidth = 2;
-    g.beginPath(); g.arc(sx, sy, r * 1.9 + 5 + 3 * Math.sin(now / 300), 0, Math.PI * 2); g.stroke();
-    requestAnimationFrame(f);
-  })(t0);
-}
-
 // ---------- scenes ----------
-const SCENES = [
+const ALL_SCENES = [
   { id: "s-intro", film: "full", async run() {
       v2.classList.remove("show");
       v1.currentTime = 0;
@@ -606,9 +633,8 @@ const SCENES = [
       await stagger(s.querySelectorAll(".decision"), 260);
     } },
 
-  { id: "s-vision", film: "pip", async run(s) {
-      await stagger(s.querySelectorAll(".r"), 170);
-      crowd($("#crowd"));
+  { id: "s-proof", film: "hidden", async run(s) {
+      await stagger(s.querySelectorAll(".r"), 150);
     } },
 
   { id: "s-feedback", film: "pip", async run(s) {
@@ -656,6 +682,24 @@ const SCENES = [
       await wait(500); s.querySelectorAll(".r").forEach((el) => el.classList.add("in"));
     } },
 ];
+
+// The pitch: film → retry → demo → proof → end. The older slides follow as Q&A backup, without the film.
+const PITCH = ["s-intro", "s-retry", "s-demo", "s-proof", "s-end"];
+const BACKUP = ["s-built", "s-material", "s-tech", "s-feedback"];
+const sceneById = (id) => ALL_SCENES.find((s) => s.id === id);
+const SCENES = [...PITCH.map(sceneById), ...BACKUP.map((id) => ({ ...sceneById(id), film: "hidden" }))];
+
+// ---------- build the proof slide from PROOF ----------
+function buildProof() {
+  $("#proofMeta").textContent = PROOF.meta;
+  $("#proofRows").innerHTML = PROOF.rows.map((x, i) =>
+    `<div class="prow card r"><div class="pname"><span class="pn">${i + 1}</span>${x.name}</div><p>${x.text}</p>` +
+    `<div class="pstat"><b>${x.stat}</b><span>${x.unit}</span></div></div>`).join("");
+  $("#proofQuote").textContent = PROOF.quote;
+  $("#proofWho").textContent = PROOF.who;
+  $("#proofPersona").textContent = PROOF.persona;
+}
+buildProof();
 
 // ---------- build the tech slide from TECH ----------
 function buildTech() {
