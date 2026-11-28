@@ -120,13 +120,22 @@ class DittoLink:
         return base64.b64decode((await self.request({"type": "get_face", "face": face}))["png_b64"])
 
     # -- utterances --
-    async def begin(self, utt: int, face: str, emo, pose: list[dict] | None = None) -> bool:
+    async def begin(self, utt: int, face: str, emo, pose: list[dict] | None = None,
+                    expr_from: str | None = None) -> bool:
         self.current_utt = utt
         self._rs = soxr.ResampleStream(24000, 16000, 1, dtype="float32")
         msg = {"type": "start", "utt": utt, "face": face, "emo": list(emo)}
         if pose:
             msg["pose"] = pose
+        if expr_from:
+            msg["expr_from"] = expr_from  # renderer morphs from that emotion's expression
         return await self._send(json.dumps(msg))
+
+    async def expr(self, face: str, utt: int | None = None):
+        """Morph to another emotion's expression mid-utterance."""
+        if utt is not None and utt != self.current_utt:
+            return
+        await self._send(json.dumps({"type": "expr", "face": face}))
 
     async def pose(self, target: dict):
         """Live head/gaze target for the current utterance (frames not yet rendered)."""

@@ -28,6 +28,7 @@ export class AvatarStage {
   private fadeMs: number
   private fadeTimer = 0
   private turnHasVideo = true
+  private awaitingFrame = false  // speaking, but the live canvas has no frame yet: keep the idle loop
   private unsub: () => void
 
   constructor(client: PatientClient, opts: { fadeMs?: number } = {}) {
@@ -56,11 +57,26 @@ export class AvatarStage {
     // show the moving idle loop instead of a frozen still; next turn starts with video again
     const onLost = () => {
       this.turnHasVideo = false
+      this.awaitingFrame = false
       if (this.speaking) this.dissolve(() => this.layout())
     }
+    // first live frame drawn: now dissolve from the (still playing) idle loop to the live face
+    const onFirst = () => {
+      if (!this.speaking || !this.awaitingFrame) return
+      this.awaitingFrame = false
+      this.dissolve(() => {
+        if (this.staged) this.apply(this.staged)
+        this.layout()
+      })
+    }
     const onStart = (t: { video: boolean }) => { this.turnHasVideo = t.video }
-    client.listen('videoLost', onLost).listen('turnStart', onStart)
-    this.unsub = () => { client.unlisten('videoLost', onLost); client.unlisten('turnStart', onStart) }
+    // emotion changed mid-turn: the live face morphs on the renderer; stage the matching idle loop
+    const onFace = (t: { faceUrl: string; idleUrl: string | null }) => this.setFace(t.faceUrl, t.idleUrl)
+    client.listen('videoLost', onLost).listen('turnStart', onStart).listen('turnFace', onFace).listen('firstFrame', onFirst)
+    this.unsub = () => {
+      client.unlisten('videoLost', onLost); client.unlisten('turnStart', onStart)
+      client.unlisten('turnFace', onFace); client.unlisten('firstFrame', onFirst)
+    }
   }
 
   /** The face/idle loop for the current emotion. Shown immediately the first time, otherwise staged
@@ -89,15 +105,22 @@ export class AvatarStage {
   setSpeaking(on: boolean) {
     if (on === this.speaking) return
     this.speaking = on
+    if (on && this.liveVideo && this.turnHasVideo) {
+      // wait for the first live frame (onFirst) instead of showing the new emotion's still photo,
+      // which would flash between the idle loop and the live face
+      this.awaitingFrame = true
+      return
+    }
+    this.awaitingFrame = false
     this.dissolve(() => {
-      if (on && this.staged) this.apply(this.staged)
+      if (this.staged) this.apply(this.staged)  // on: the new emotion starts; off: idle matches the last one
       this.layout(!on)
     })
   }
 
   /** which layer shows: live frames while speaking with video, otherwise the (playing) idle loop */
   private layout(restartIdle = false) {
-    const live = this.speaking && this.liveVideo && this.turnHasVideo
+    const live = this.speaking && this.liveVideo && this.turnHasVideo && !this.awaitingFrame
     this.live.style.opacity = live ? '1' : '0'
     this.idle.style.opacity = !live && this.idle.src ? '1' : '0'
     if (!live && this.idle.src) {

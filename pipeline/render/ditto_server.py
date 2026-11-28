@@ -11,6 +11,8 @@ Protocol (several clients may connect; one utterance renders at a time and the l
     text {"type": "interrupt"}    drop everything for the current utterance
     text {"type": "pose", "yaw"?, "pitch"?, "roll"?, "gaze_x"?, "gaze_y"?}   live head/gaze target (degrees)
     start may carry "pose": [{"t": s, "yaw": .., ...}, ...]   keyframed head/gaze for the utterance
+    start may carry "expr_from": "mark/anxious"   morph from that emotion's expression (morph mode)
+    text {"type": "expr", "face": "mark/sad"}      morph to another emotion mid-utterance
     text {"type": "faces", "req"?}                     list faces + patient metadata
     text {"type": "put_face", "face": "lisa/neutral", "png_b64": ...}   add/replace a character face
     text {"type": "put_meta", "patient": "lisa", "meta": {...}}         store patient metadata
@@ -178,7 +180,20 @@ class PoseCtrl:
         self.alpha = float(1 - np.exp(-0.04 / max(tau_s, 0.04)))
         self.live: dict | None = None
         self.lips: LipGate | None = None
+        # expression morph (keypoint offsets from the patient's neutral photo): from -> to, eased
+        self.ex_from: np.ndarray | None = None
+        self.ex_to: np.ndarray | None = None
+        self.ex_start, self.ex_frames = 0, 15  # 15 frames = 0.6 s
+        self.ex_cur: np.ndarray | None = None
+        self.last_fid = -1
         self.turn: dict[int, float] = {}  # frame -> how far from the photo's pose (drives sharpening)
+
+    def set_expr(self, start: np.ndarray | None, target: np.ndarray, from_fid: int = 0):
+        """Morph the expression offset from `start` (or the current one) to `target` over ex_frames."""
+        self.ex_from = (self.ex_cur if start is None and self.ex_cur is not None else
+                        start if start is not None else target).copy()
+        self.ex_to = target
+        self.ex_start = from_fid
 
     def set_live(self, target: dict):
         """New target from the next generated frame (frames already rendered are not affected)."""
@@ -195,6 +210,7 @@ class PoseCtrl:
         for k in POSE_KEYS:
             self.cur[k] += self.alpha * (target[k] - self.cur[k])
         c = self.cur
+        self.last_fid = fid
         self.turn[fid] = max(abs(c["yaw"]), 1.4 * abs(c["pitch"]), 1.2 * abs(c["roll"]))
         self.turn.pop(fid - 200, None)
         out = {"delta_pitch": BASE_PITCH + c["pitch"], "delta_yaw": c["yaw"], "delta_roll": c["roll"]}
@@ -210,6 +226,11 @@ class PoseCtrl:
             d[0, 34] += dy * -0.001
             d[0, 46] += dy * -0.001
             out["delta_exp"] = d
+        if self.ex_to is not None:
+            x = min(1.0, max(0.0, (fid - self.ex_start + 1) / self.ex_frames))
+            e = x * x * (3 - 2 * x)  # smoothstep: eases in and out
+            self.ex_cur = self.ex_from + (self.ex_to - self.ex_from) * e
+            out["delta_exp"] = out.get("delta_exp", 0) + self.ex_cur
         return out
 
 
@@ -306,6 +327,8 @@ class Renderer:
         self.sharpen_base, self.sharpen_per_deg = sharpen_base, sharpen_per_deg
         self.lip_gate = lip_gate
         self.lips = None
+        self.morph = os.environ.get("DITTO_MORPH", "1") != "0"
+        self._exp: dict[str, np.ndarray] = {}
         self.restorer = FaceRestorer(restore) if restore > 0 else None
         self.post = concurrent.futures.ThreadPoolExecutor(2)  # restore/sharpen/encode off Ditto's writer thread
         self.post_futs: list = []
@@ -371,7 +394,24 @@ class Renderer:
             for k in [k for k in self._reg_cache if k[0] == str(tmp)]:
                 del self._reg_cache[k]
         tmp.replace(dst)
+        self._exp = {k: v for k, v in self._exp.items() if not k.startswith(pid + "/")}
         return {"face": face, "size": [img.shape[1], img.shape[0]]}
+
+    REG_KW = dict(max_dim=1920, n_frames=-1, crop_scale=2.3, crop_vx_ratio=0, crop_vy_ratio=-0.125, crop_flag_do_rot=True)
+
+    def expr(self, face: str) -> np.ndarray | None:
+        """Expression offset of a face photo relative to its patient's neutral photo (keypoint space)."""
+        pid, emo = _split_face(face)
+        if emo == "neutral":
+            return np.zeros((1, 63), np.float32)
+        if face not in self._exp:
+            src, ref = FACES / pid / f"{emo}.png", FACES / pid / "neutral.png"
+            if not src.exists() or not ref.exists():
+                return None
+            e = self.sdk.avatar_registrar(str(src), **self.REG_KW)["x_s_info_lst"][0]["exp"].reshape(1, 63)
+            n = self.sdk.avatar_registrar(str(ref), **self.REG_KW)["x_s_info_lst"][0]["exp"].reshape(1, 63)
+            self._exp[face] = (e - n).astype(np.float32)
+        return self._exp[face]
 
     def put_meta(self, pid: str, meta: dict):
         if not NAME.match(pid):
@@ -395,16 +435,29 @@ class Renderer:
         print(f"[ditto] warmed {len(faces)} faces", flush=True)
 
     # -- utterance lifecycle (called from one worker thread, in order) --
-    def begin(self, face: str, emo, on_jpeg, pose=None):
-        _split_face(face)
+    def begin(self, face: str, emo, on_jpeg, pose=None, expr_from: str | None = None):
+        pid, _ = _split_face(face)
         src = str(FACES / f"{face}.png")
         if not os.path.exists(src):
             raise FileNotFoundError(face)
+        # morph mode: always animate the neutral photo and move it into the expression (offset eased from
+        # the previous emotion), so emotion changes are continuous instead of a cut/crossfade between photos
+        target = self.expr(face) if self.morph else None
+        start = None
+        if target is not None:
+            src = str(FACES / pid / "neutral.png")
+            if expr_from:
+                try:
+                    start = self.expr(expr_from)
+                except ValueError:
+                    start = None
         t = time.perf_counter()
         emo_arg = emo[0] if len(emo) == 1 else list(emo)
         self.sdk.setup(src, "/tmp/unused.mp4", emo=emo_arg, **ONLINE_KW)
         # head pose / gaze: Ditto asks for per-frame control kwargs in order, from its motion thread
         self.pose = PoseCtrl(pose)
+        if target is not None:
+            self.pose.set_expr(start if start is not None else target, target)
         self.lips = LipGate() if self.lip_gate else None
         self.pose.lips = self.lips
         self.sdk._get_ctrl_info = self.pose
@@ -439,6 +492,14 @@ class Renderer:
         self.pos = 0
         self.active = True
         return (time.perf_counter() - t) * 1000
+
+    def change_expr(self, face: str):
+        """Mid-utterance emotion change: morph from the current expression to this face's (frames not yet made)."""
+        if not self.active or not self.morph:
+            return
+        t = self.expr(face)
+        if t is not None:
+            self.pose.set_expr(None, t, self.pose.last_fid + 1)
 
     def feed(self, pcm: np.ndarray):
         if not self.active:
@@ -551,7 +612,10 @@ async def serve(r: Renderer, host: str, port: int, token: str = ""):
                         st["fed"] += len(msg) // 4
                         run(r.feed, np.frombuffer(msg, dtype="<f4").copy())
                     continue
-                m = json.loads(msg)
+                try:
+                    m = json.loads(msg)
+                except ValueError:
+                    continue
                 typ = m.get("type")
                 req = m.get("req")  # echoed on replies so a client can match request/response
                 if typ == "faces":
@@ -571,6 +635,13 @@ async def serve(r: Renderer, host: str, port: int, token: str = ""):
                                                       "png_b64": base64.b64encode(data).decode()}))
                     except (ValueError, KeyError, FileNotFoundError) as e:
                         await ws.send(json.dumps({"type": "error", "req": req, "msg": str(e)}))
+                elif typ == "expr":
+                    # live emotion change for the current utterance (morph mode)
+                    if st["owner"] is ws and st["live"] is not None:
+                        try:
+                            await run(r.change_expr, m["face"])
+                        except Exception as e:  # noqa: BLE001 - never drop the client over this
+                            print(f"[ditto] expr change failed: {e!r}", flush=True)
                 elif typ == "pose":
                     # live head/gaze target for the current utterance (affects frames not yet rendered)
                     if st["owner"] is ws and st["live"] is not None:
@@ -587,7 +658,7 @@ async def serve(r: Renderer, host: str, port: int, token: str = ""):
                               live=tok, fed=0)
                     try:
                         ms = await run(r.begin, m["face"], m.get("emo", [4]), on_jpeg(tok, st["utt"]),
-                                       m.get("pose"))
+                                       m.get("pose"), m.get("expr_from"))
                     except (FileNotFoundError, ValueError) as e:
                         st["live"] = None
                         await ws.send(json.dumps({"type": "error", "utt": st["utt"], "msg": f"unknown face {e}"}))

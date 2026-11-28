@@ -267,6 +267,23 @@ With `ELEVENLABS_API_KEY` in `.env`, patients speak with **ElevenLabs**; otherwi
 
 ## Expression changes (smooth transitions)
 
+**Morph mode (default on the renderer; `DITTO_MORPH=0` turns it off):**
+- **One photo animated:** the renderer always animates the patient's `neutral.png`. Each emotion is a keypoint
+  offset that Ditto extracts from that emotion's photo (brows, eyes, mouth corners).
+- **Continuous changes:** a new emotion eases from the previous one over 0.6 s, so the face changes shape
+  instead of crossfading between two photos. The old crossfade looked like a double exposure for very
+  different expressions (relieved → pain), with mismatched shoulders.
+- **Mid-sentence changes work too:** a later sentence of the same reply with another emotion morphs the face
+  during the reply. The browser gets `turn_face`, and the idle loop afterwards matches.
+- **Idle loops** are rendered the same way, so idle and live faces match exactly.
+- **Trade-off:** expressions are a bit milder than the photos (wrinkles and skin colour don't transfer, only
+  geometry). Identity, framing and body stay the same across every emotion.
+- **Measured** in the talk-screen code (anxious → sad → relieved → pain, Chrome screencast): largest jump at
+  the start of a reply 11.6-13.2 → ≤5.1. The page also keeps the idle loop playing until the first live frame
+  is drawn, so the emotion's still photo never flashes in between.
+
+**Underneath (unchanged):**
+
 `AvatarStage` (`web/src/lib/avatarStage.ts`, framework-free) shows the still image, idle loop and live frames
 in one box. Both the demo's `<PatientAvatar>` and the talk screen's `PatientView` use it.
 

@@ -43,6 +43,10 @@ export type PatientEvents = {
   speaking: (speaking: boolean) => void
   turnEnd: (t: { turn: number; interrupted: boolean; metrics: TurnMetrics }) => void
   error: (msg: string) => void
+  /** a later sentence of the turn has another emotion (face morphs; idle loop afterwards matches it) */
+  turnFace: (t: { turn: number; emotion: string; faceUrl: string; idleUrl: string | null }) => void
+  /** the turn's first live frame is on the canvas */
+  firstFrame: (t: { turn: number }) => void
   /** live frames stopped mid-turn (renderer taken by another speaker, or down); audio continues */
   videoLost: (t: { turn: number }) => void
 }
@@ -219,6 +223,10 @@ export class PatientClient {
 
   private onJson(m: any) {
     switch (m.type) {
+      case 'turn_face':
+        if (this.cur && this.cur.turn === m.turn)
+          this.handlers.turnFace?.({ turn: m.turn, emotion: m.emotion, faceUrl: m.face_url, idleUrl: m.idle_url ?? null })
+        break
       case 'video_lost':
         if (this.cur && this.cur.turn === m.turn) this.dropVideo(this.cur)
         break
@@ -347,6 +355,7 @@ export class PatientClient {
       const c = this.canvas
       if (c.width !== bmp.width) { c.width = bmp.width; c.height = bmp.height }
       c.getContext('2d')!.drawImage(bmp, 0, 0)
+      if (t.shown < 0) this.handlers.firstFrame?.({ turn: t.turn })
       t.shown = best
       for (const [k, b] of t.frames) if (k < best) { b.close(); t.frames.delete(k) }
     }

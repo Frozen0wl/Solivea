@@ -16,6 +16,7 @@ Browser WebSocket /ws/patient?patient=mark[&token=...]   (token required when ME
               {"type": "turn_start", "turn", "emotion", "face_url", "idle_url" | null, "video": bool}
               {"type": "turn_end", "turn", "interrupted": bool, "metrics": {...}}
               {"type": "video_lost", "turn"}   renderer taken by another user mid-turn; audio continues
+              {"type": "turn_face", "turn", "emotion", "face_url", "idle_url"}   emotion changed mid-turn
               {"type": "error", "msg"}
   out (bin)   0x01 + float32 PCM 24 kHz mono (audio, in order)
               0x02 + u32 turn + u32 frame + JPEG (frame i plays at turn audio time i*40 ms)
@@ -383,6 +384,7 @@ class Session:
         sc = load_scenario(pid)
         self.voice = voice_of(sc)                         # patient's voice (may be overridden per session)
         self.voxtral_voice = sc.get("voice_id", "voice_485")  # fallback if ElevenLabs fails
+        self.last_face: str | None = None  # expression shown last, so the next turn morphs from it
         self.emos = EmotionSet.from_scenario(sc.get("emotions"))
         self.turn = -1
         self.ditto_utt = -1
@@ -466,7 +468,9 @@ class Session:
         self.video_done = asyncio.Event()
         self.metrics = {"_t0": time.perf_counter()}
         self.ditto_utt = next(_utt_counter)
-        video = ditto.available and await ditto.begin(self.ditto_utt, f"{self.pid}/{face}", e.ditto, pose)
+        expr_from = f"{self.pid}/{self.last_face}" if self.last_face else None
+        video = ditto.available and await ditto.begin(self.ditto_utt, f"{self.pid}/{face}", e.ditto, pose, expr_from)
+        self.last_face, self.turn_face = face, face
         if not video:
             self.video_done.set()
         await self.send_json({"type": "turn_start", "turn": turn, "emotion": e.name,
@@ -479,6 +483,8 @@ class Session:
         try:
             while (seg := await self.segments.get()) is not None:
                 e = self.emos.resolve(seg.get("emotion"))
+                if "silence" not in seg and seg.get("emotion"):
+                    await self._maybe_change_face(turn, e, video)
                 source = (_silence(seg["silence"]) if "silence" in seg
                           else speech(seg["text"], self.voice, e, self.voxtral_voice))
                 async for pcm in source:
@@ -513,6 +519,19 @@ class Session:
         finally:
             if self.turn == turn:
                 self.segments = None  # next speak without a turn id starts a new turn
+
+    async def _maybe_change_face(self, turn: int, e, video: bool):
+        """A later sentence of the turn has another emotion: morph the face mid-turn (renderer) and tell the
+        browser, so the idle loop after the turn matches the last expression."""
+        baked = {f.stem for f in (FACES / self.pid).glob("*.png")}
+        face = self.emos.face_key(e.name, baked)
+        if face == self.turn_face:
+            return
+        self.turn_face = self.last_face = face
+        if video:
+            await ditto.expr(f"{self.pid}/{face}", self.ditto_utt)
+        await self.send_json({"type": "turn_face", "turn": turn, "emotion": e.name,
+                              "face_url": f"/faces/{self.pid}/{face}.png", "idle_url": idle_url(self.pid, face)})
 
     async def interrupt(self, silent: bool = False):
         if self.worker is None or self.worker.done():
