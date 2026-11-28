@@ -13,7 +13,8 @@
 
   Flow (3 min: 30 s film, 90 s demo, about 60 s spoken): click → intro film ("mission failed") → Retry
         → zoom-back film → live demo, signed in → proof (one tile per click) → the doctor's 229 pages scroll past,
-        then the doctor's verdict → mission (savings) → vision (fewer misdiagnoses) → hiring → "Avelios" becomes "Solivea".
+        then the doctor's verdict → mission (every student, any time) → vision ($100B a year from fewer
+        misdiagnoses) → hiring → "Avelios" becomes "Solivea".
         The other slides come after the end, as backup for Q&A. Sources for the estimates are in the comments
         above the mission and vision sections.
   Keys: → / Space / PageDown next · ← / PageUp back · R restart · F fullscreen
@@ -229,6 +230,8 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(1080px, 100%); margin-left: auto; margin-right: auto; }
 .tile .chip { font-size: clamp(10px, .8vw, 13px); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent-deep); margin-bottom: -1.2vh; }
 .tile.then .big { color: var(--muted); }
+.tile.win { background: var(--accent); border-color: var(--accent); }
+.tile.win .big, .tile.win p { color: #fff; }
 .tile small { display: block; margin-top: -1.4vh; color: var(--muted); font-size: clamp(11px, .9vw, 15px); }
 .foot { margin-top: 3vh; font-size: clamp(10px, .8vw, 13px); color: var(--muted); letter-spacing: .02em; }
 /* a Higgsfield still as a cinematic banner, the title set on it; the tiles sit below */
@@ -243,6 +246,7 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 .mv .tiles { margin-top: 3vh; }
 .mv .tile { padding: 3vh 1.2vw 2.8vh; gap: 1.6vh; }
 .mv .tile .big { height: clamp(48px, 5vw, 86px); font-size: clamp(44px, 4.6vw, 84px); }
+.mv .tile p { max-width: 20ch; }
 
 /* ---------- 6 · feedback ---------- */
 .fb { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5vw; align-items: center; }
@@ -408,47 +412,51 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 7v6M9 10h6"/><path d="M10 21v-4h4v4"/></svg>
       </div><b>Hospitals</b><span>assess doctor candidates</span></div>
     </div>
-    <p class="lead r">Same patient, same scored report.</p>
+    <p class="lead r">Picks strong doctors 2× better than a normal interview.</p>
+    <p class="foot r">Structured assessment .42 vs. unstructured interview .19 · Sackett et al. 2022</p>
   </div>
 </section>
 
-<!-- mission: if every German medical school used it (one tile per click). Estimate, all inputs sourced:
-     113,383 medicine students (Destatis WS 2022/23) · 1,290 actor hours per faculty per year (Sommer et al.,
-     GMS J Med Educ 2019) × ~39 faculties (MFT) = ~50,000 h = 27 min per student per year today ·
-     scenario 10 talks × 20 min per student = 378,000 h of actor + 378,000 h of tutor time ·
-     actor €16/h (Leipzig SP program) + doctor tutor ~€40/h (TV-Ärzte Ä1, €31–40/h + employer costs) = €21.2M ·
-     Solivea ~€2 per talk (AI + voice + GPU) = €2.3M → €19M saved, ~750,000 h freed per year -->
+<!-- mission: a patient for every med student, anywhere (one tile per click).
+     27 min = actor time per student per year in Germany, one of the best-funded systems: 1,290 actor hours per
+     faculty per year (Sommer et al., GMS J Med Educ 2019) × ~39 faculties (MFT) ≈ 50,000 h ÷ 113,383 students
+     (Destatis WS 2022/23) · 2,420 medical schools worldwide (Frenk et al., Lancet 2010; 2,409 in Rigby &
+     Gururaja, JRSM Open 2017) · ~$2 per talk: our estimate from the real prompt size (3,900 tokens), 35 turns
+     and 22-word replies at Claude API prices, plus voice and GPU -->
 <section class="scene" id="s-mission">
   <div class="slide mv">
     <div class="banner r"><img src="img/practise.webp" alt="" style="object-position: 62% 40%">
-      <h1 class="title">113,000 <em>med students.</em></h1></div>
+      <h1 class="title">Every med student. <em>Any time.</em></h1></div>
     <div class="tiles three">
-      <div class="tile card then r step"><div class="big">27 min</div><p>with an actor per year, today</p></div>
-      <div class="tile card r step"><div class="big">€19M</div><p>saved every year</p></div>
-      <div class="tile card r step"><div class="big">750k h</div><p>actor &amp; doctor time freed</p></div>
+      <div class="tile card then r step"><div class="big">27 min</div><p>with an actor a year, in Germany</p></div>
+      <div class="tile card r step"><div class="big">2,400</div><p>medical schools worldwide</p></div>
+      <div class="tile card r step"><div class="big">~$2</div><p>per practice talk</p></div>
     </div>
-    <p class="foot r">Estimate: 10 practice talks per student a year · Destatis · Sommer et al. 2019 · TV-Ärzte</p>
+    <p class="foot r">Destatis · Sommer et al. 2019 · Lancet Commission 2010 · cost per talk: our estimate</p>
   </div>
 </section>
 
-<!-- vision: fewer misdiagnoses (one tile per click). Estimate:
-     56.3% of diagnostic errors involve the medical history (Singh et al., JAMA Intern Med 2013) ·
-     virtual-patient training improves skills by SMD 0.90 vs traditional teaching (Kononowicz et al., JMIR 2019) ·
-     conservative: 20% fewer history-taking failures, and only half of those errors avoided (43.7% have several
-     causes) → 0.563 × 0.20 × 0.5 ≈ 5.6% fewer misdiagnoses · US: 795,000 serious harms a year (Newman-Toker
-     et al., BMJ Qual Saf 2023), scaled to Germany's population ≈ 198,000 → ≈ 11,000 avoided ·
-     hiring: structured assessment validity .42 vs unstructured interview .19 (Sackett et al. 2022) = 2.2× -->
+<!-- vision: the money, worldwide (one tile per click). Estimate:
+     diagnostic error costs 17.5% of health spending (OECD, The economics of diagnostic safety, 2025; halving it
+     would save 8% = USD 676 billion a year across OECD countries alone) × USD 9.8 trillion global health spending
+     (WHO Global spending on health 2024, year 2022) ≈ USD 1.7 trillion a year ·
+     fewer misdiagnoses: 56.3% of diagnostic errors involve the medical history (Singh et al., JAMA Intern Med 2013);
+     virtual-patient training improves skills by SMD 0.90 vs traditional teaching (Kononowicz et al., JMIR 2019);
+     conservative: 20% fewer history-taking failures and only half of those errors avoided (43.7% have several
+     causes) → 0.563 × 0.20 × 0.5 = 5.6% ≈ 6% · saved: 5.6% × USD 1.7T ≈ USD 96B ≈ 100B a year
+     (OECD's own net-of-cost ratio, 8% per halving, gives USD 88B) -->
 <section class="scene" id="s-vision">
   <div class="slide mv">
     <div class="banner r"><img src="img/hire.webp" alt="" style="object-position: 50% 30%">
       <h1 class="title">Fewer <em>misdiagnoses.</em></h1></div>
     <div class="tiles three">
-      <div class="tile card then r step"><div class="big">56%</div><p>involve the history&#8209;taking</p></div>
-      <div class="tile card r step"><div class="chip">Training</div><div class="big">−5%</div><p>misdiagnoses</p>
-        <small>≈ 10,000 serious harms a year</small></div>
-      <div class="tile card r step"><div class="chip">Hiring</div><div class="big">2×</div><p>better at picking strong doctors</p></div>
+      <div class="tile card then r step"><div class="big">$1.7T</div><p>lost to misdiagnoses a year</p>
+        <small>17.5% of all health spending</small></div>
+      <div class="tile card r step"><div class="chip">Better training</div><div class="big">−6%</div><p>misdiagnoses</p>
+        <small>56% involve the history&#8209;taking</small></div>
+      <div class="tile card win r step"><div class="big">$100B</div><p>saved every year</p></div>
     </div>
-    <p class="foot r">Estimates · Singh 2013 · Kononowicz 2019 · Newman-Toker 2023 · Sackett 2022</p>
+    <p class="foot r">Estimate · OECD 2025 · WHO 2024 · Singh 2013 · Kononowicz 2019</p>
   </div>
 </section>
 
