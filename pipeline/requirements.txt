@@ -8,3 +8,4 @@ soxr
 python-dotenv
 opencv-python-headless
 mediapipe
+onnxruntime

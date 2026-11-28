@@ -25,13 +25,18 @@ export default function App() {
   const [emotion, setEmotion] = useState(SAMPLES[0][0])
   const [cam, setCam] = useState(false)
   const [log, setLog] = useState<string[]>([])
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
-    fetch(`/media/patients?token=${encodeURIComponent(mediaToken())}`).then((r) => r.json()).then((ps: PatientInfo[]) => {
-      setPatients(ps)
-      const me = ps.find((x) => x.id === pid)
-      if (me) { p.setFaceUrl(me.emotions[me.default_emotion]); p.setIdleUrl(me.idle?.[me.default_emotion] ?? null) }
-    }).catch(() => {})
+    fetch(`/media/patients?token=${encodeURIComponent(mediaToken())}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status === 401 ? 'media token missing or wrong (add ?token=…)' : `patients: HTTP ${r.status}`))))
+      .then((ps: PatientInfo[]) => {
+        if (!Array.isArray(ps)) throw new Error('unexpected /media/patients response')
+        setPatients(ps)
+        const me = ps.find((x) => x.id === pid)
+        if (me) { p.setFaceUrl(me.emotions[me.default_emotion]); p.setIdleUrl(me.idle?.[me.default_emotion] ?? null) }
+      })
+      .catch((e: Error) => setLoadError(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pid])
 
@@ -66,6 +71,7 @@ export default function App() {
               </span>
             )}
             {p.error && <span className="err">{p.error}</span>}
+            {loadError && <span className="err">{loadError}</span>}
           </div>
         </div>
 

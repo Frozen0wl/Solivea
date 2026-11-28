@@ -21,6 +21,6 @@ button, select { font: inherit; padding: 6px 12px; }
 .student video { width: 240px; border-radius: 8px; transform: scaleX(-1); background: #ccc; }
 .state { font-size: 14px; margin: 6px 0; }
 .bars { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 16px; max-width: 420px; }
-.bar { display: grid; grid-template-columns: 80px 1fr; align-items: center; font-size: 12px; }
+.bar { display: grid; grid-template-columns: 120px 1fr; align-items: center; font-size: 12px; }
 .bar i { display: block; height: 6px; background: #4a7bd0; border-radius: 3px; }
 .log { font-size: 12px; color: #555; padding-left: 16px; }

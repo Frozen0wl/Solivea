@@ -42,6 +42,7 @@ load_dotenv(ROOT.parent / ".env")
 
 from emotions import EmotionSet  # noqa: E402
 from server.ditto_link import DittoLink  # noqa: E402
+from server.fer import CLASSES as FER_CLASSES, FER  # noqa: E402
 from server.tts import VoxtralTTS  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -71,6 +72,7 @@ def idle_url(pid: str, face: str) -> str | None:
     return f"/idle/{pid}/{face}.mp4" if (IDLE / pid / f"{face}.mp4").exists() else None
 
 tts = VoxtralTTS()
+fer = FER()
 ditto = DittoLink(DITTO_URL)
 sessions: set["Session"] = set()
 _utt_counter = iter(range(1, 1 << 31))  # renderer utterance ids: unique across sessions and reconnects
@@ -122,6 +124,20 @@ def patients():
                     "emotions": {n: f"/faces/{sc['id']}/{k}.png" for n, k in keys.items()},
                     "idle": {n: idle_url(sc["id"], k) for n, k in keys.items()}})
     return out
+
+
+@app.post("/media/fer", dependencies=[Depends(require_token)])
+async def media_fer(request: Request):
+    """Student webcam: body = JPEG face crop (the browser crops with MediaPipe). Returns 8 class probabilities."""
+    data = await request.body()
+    if not data or len(data) > 2_000_000:
+        raise HTTPException(400, "send one JPEG face crop as the request body")
+    t = time.perf_counter()
+    try:
+        probs = await asyncio.to_thread(fer.predict_jpeg, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"classes": FER_CLASSES, "probs": probs, "ms": round((time.perf_counter() - t) * 1000, 1)}
 
 
 @app.get("/media/status", dependencies=[Depends(require_token)])

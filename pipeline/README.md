@@ -11,14 +11,16 @@ photo (close-up / portrait / wide frame)            speak([{text, emotion}])
      [--restyle]           studio clean-up +          between turns: pre-baked idle loop per emotion (blinks, head motion)
                            1 image per emotion        renderer down -> still image / idle loop + voice, recovers by itself
   -> render/bake_idle.py   idle loop per emotion
-                                                      webcam -> MediaPipe blendshapes, calibrated to the student's resting
-                                                      face -> calm / smiling / concerned / tense / surprised + eye contact
-                                                      (runs in the browser, no video leaves the device)
+                                                      webcam -> MediaPipe finds the face + head pose (eye contact)
+                                                        -> face crop -> /media/fer: trained classifier (8 emotions)
+                                                        -> calibrated to the student's resting face -> calm / smiling /
+                                                           sad / anxious / surprised / frustrated
 ```
 
 Models: [Ditto](https://github.com/antgroup/ditto-talkinghead) (Apache-2.0) for lip-sync,
 [FLUX.2-klein-4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) (Apache-2.0) for portraits,
-Mistral `voxtral-mini-tts-3-0` for the voice, MediaPipe Face Landmarker for the webcam.
+Mistral `voxtral-mini-tts-3-0` for the voice, MediaPipe Face Landmarker plus
+[EmotiEffLib](https://github.com/sb-ai-lab/EmotiEffLib) `enet_b0_8_best_afew` (Apache-2.0, AffectNet) for the webcam.
 
 ## Measured (laptop -> SSH tunnel -> RTX 5090, warm)
 
@@ -47,7 +49,8 @@ Mistral `voxtral-mini-tts-3-0` for the voice, MediaPipe Face Landmarker for the 
 | `render/restart_ditto.sh` | 5090 box | (re)start it, link faces |
 | `render/serve_public.sh` | 5090 box | token + Cloudflare tunnel on the box: exposes only the renderer (`DITTO_URL` for the team) |
 | `render/bake_idle.py`, `eval_render.py`, `test_client.py` | laptop | idle loops; renderer checks (A/V offset, interrupt, all faces); latency probe |
-| `server/app.py` | laptop | FastAPI media server: TTS, renderer link, browser WebSocket, demo page (port **8100**) |
+| `server/app.py` | laptop | FastAPI media server: TTS, renderer link, browser WebSocket, `/media/fer`, demo page (port **8100**) |
+| `server/fer.py` | laptop | student expression classifier (16 MB ONNX, downloaded on first use, SHA-256 checked, ~10-20 ms per crop on CPU) |
 | `server/smoke.py` | laptop | headless end-to-end check |
 | `web/` | browser | `PatientClient` (sync/playback), `<PatientAvatar>`, `StudentEmotion` + demo page |
 | `ops/` | | lab-box setup scripts (pinned), self-healing tunnel |
@@ -177,11 +180,20 @@ p.client.interrupt()                          // student barged in
 - The turn's face and Ditto emotion come from its first segment. Later segments only change the voice tag.
 - Late segments for an interrupted or finished turn are dropped.
 - Emotion names: the ground set plus the scenario's extras. Unknown names fall back to `neutral`.
-- Student emotion needs ~2.5 s of a resting face to calibrate (state `calibrating`), then lags ~2 s by design (smoothing + debounce).
-- `recalibrate()` resets it after the student moves or the lighting changes.
+- **Student emotion** (`StudentEmotion` / `<StudentEmotionPanel>`):
+  - **States:** `calm`, `smiling`, `sad`, `anxious`, `surprised`, `frustrated`, plus `calibrating` and `no_face`; `eyeContact` separately.
+  - **How:** MediaPipe in the browser finds the face. Only a 224 px face crop goes to the media server's `/media/fer` (~6/s), which runs
+    the trained 8-class classifier. The media server is normally on the same laptop, so no image leaves the machine.
+  - **Calibration:** the first ~2.5 s of the student's *resting* face are the baseline, because resting faces differ (a stern face reads
+    ~70% "anger" at rest). The state is the emotion that rose most above that baseline. Ask the student to look at the screen
+    neutrally at the start, and call `recalibrate()` (button in the panel) after they move or the lighting changes.
+  - **Lag:** about 1.5-2 s by design (smoothing + debounce).
+  - **Checked** with labelled faces through a fake camera: 10 of 10 expressions right across two faces. "Anxious" faces read as `sad`;
+    the model rarely separates worry from sadness.
+  - **Fallback:** if `/media/fer` is unreachable, it switches to cruder MediaPipe blendshape rules. `reading.source` and the panel say so.
+  - **For tuning:** `reading.probs` has the raw 8-class output, and `reading.delta` the change from the resting face.
 - `PatientClient` takes the token from `?token=` in the page URL or from `VITE_MEDIA_TOKEN`.
 - A rejected token is reported through the `error` event, and the client stops retrying.
-- "sad" is not offered for the student: MediaPipe's brow/frown blendshapes barely move even on clearly sad faces.
 
 ## New patient
 
@@ -210,5 +222,6 @@ Then:
   not needed (`serve_public.sh stop`).
 - The lab boxes are shared student PCs, reachable only via `halle`. Check `nvidia-smi` before using one, and stop your renderer when done (it holds ~7 GB of GPU memory).
 - There is no hosted backup: Simli needs ~4 h per face build and the free plan has none left. If the lab box is unavailable, the fallback is voice plus still image.
-- Webcam thresholds were checked on test faces fed as a fake camera, not on a real webcam yet. Expect to tune `rawScores()` in `studentEmotion.ts` on the demo laptop.
+- Student emotion was checked on generated faces through a fake camera, not yet on real webcams across people and lighting.
+  If a state fires too easily or too rarely, tune `threshold` (default 0.15) in `StudentEmotion`'s options.
 - `ops/setup_render_box.sh` captures the hand-built setup, but hasn't been run on a fresh box yet.

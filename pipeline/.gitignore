@@ -5,3 +5,5 @@ web/dist/
 web/public/mediapipe/*.wasm
 web/public/mediapipe/vision_wasm_*.js
 .media_token
+# FER model, downloaded on first use (server/fer.py)
+assets/models/
