@@ -31,7 +31,11 @@ PROVIDER = "claude-cli"
 _WORKDIR = tempfile.mkdtemp(prefix="solivea-patient-")
 
 _TAG = re.compile(r"^\s*\[([a-zA-Z_ ]+)\]\s*")
-_ANY_TAG = re.compile(r"\[[a-zA-Z_ ]+\]")
+# A later tag, also in the gesture form '[sad|look_down]'; group 1 = line break before it.
+_LATER_TAG = re.compile(r"(\n\s*)?\[[a-zA-Z_ ]+(?:\|[a-zA-Z_ ]+)?\]\s*")
+# Single words between asterisks that are stage directions, not emphasis.
+_ACTIONS = {"sighs", "sigh", "pauses", "pause", "laughs", "chuckles", "coughs", "winces", "nods", "shrugs",
+            "groans", "smiles", "frowns", "swallows", "hesitates", "grimaces", "sniffs", "gulps", "exhales"}
 
 
 def _log(msg: str) -> None:
@@ -41,8 +45,12 @@ def _log(msg: str) -> None:
 def parse(raw: str, allowed: list[str], default: str) -> tuple[str, str]:
     """'[sad] My brother...' -> ('My brother...', 'sad'). Drops stage directions and stray markup.
 
-    A second [tag] means a second answer got appended ("...right.[embarrassed] About ten."):
-    only the first answer is kept.
+    Later tags are never spoken:
+    - after a line break it is the same answer continuing ("...honest.\n\n[sad|look_down] At home...
+      I live alone."), so only the tag is dropped;
+    - glued into the text it is a second, duplicate answer ("...right.[embarrassed] About ten."),
+      so everything from there is cut.
+    *is* (emphasis) keeps the word; *sighs* or *rubs his chest* (stage directions) are dropped.
     """
     text = raw.strip()
     emotion = default
@@ -51,11 +59,15 @@ def parse(raw: str, allowed: list[str], default: str) -> tuple[str, str]:
         tag = m.group(1).strip().lower()
         emotion = tag if tag in allowed else default
         text = text[m.end():]
-    second = _ANY_TAG.search(text)
-    if second:
-        _log(f"cut a second answer: {text[second.start():][:80]!r}")
-        text = text[: second.start()]
-    text = re.sub(r"\*[^*]*\*", "", text)  # *sighs*
+    while (later := _LATER_TAG.search(text)):
+        if later.group(1) is None:  # inline: a duplicate answer
+            _log(f"cut a second answer: {text[later.start():][:80]!r}")
+            text = text[: later.start()]
+            break
+        _log(f"kept a continuation, dropped its tag: {later.group(0).strip()!r}")
+        text = text[: later.start()] + "\n\n" + text[later.end():]
+    text = re.sub(r"\*(\w[\w'-]*)\*", lambda w: "" if w.group(1).lower() in _ACTIONS else w.group(1), text)
+    text = re.sub(r"\*[^*]*\*", "", text)  # *rubs his chest*
     text = re.sub(r"\s+", " ", text).strip().strip('"')
     return text, emotion
 
