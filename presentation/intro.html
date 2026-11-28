@@ -3,267 +3,346 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Solivea Intro</title>
+<title>Solivea Pitch</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /*
-  Solivea presentation intro. Plays by itself after one click (browsers only allow sound after a click).
-  Keys: Space pause/resume · → next scene · ← previous scene · R restart · F fullscreen
-  Put the filmed intro scene next to this file as intro.mov (or change CONFIG.introVideo below).
-  Open with ?from=3 to start at scene 3 when rehearsing.
+  Solivea pitch deck. Run it with:  python3 presentation/serve.py  → http://127.0.0.1:8200
+  (the server hands the deck the demo password from .env, so the embedded demo signs in by itself)
+
+  Flow: click → intro film → it shrinks into the corner → pitch slides → it zooms back in → Retry
+        → zoom-back film → live demo, signed in → "Avelios" becomes "Solivea".
+  Keys: → / Space / PageDown next · ← / PageUp back · R restart · F fullscreen
+        In the demo, keys go to the app (hold Space to talk); leave it with "Finish" bottom right.
+  Rehearse from scene N with ?from=N (1 intro · 2 built · 3 material · 4 tech · 5 vision · 6 feedback
+  · 7 retry · 8 demo · 9 end).
 */
 :root {
-  --bg: #0b1d42;
-  --bg-deep: #071430;
-  --ink: #ffffff;
-  --muted: #a8bbdb;
-  --line: rgba(255, 255, 255, .16);
-  --accent: #3ee08f;
-  --accent-dim: rgba(62, 224, 143, .14);
-  --warm: #f3bd85;
-  --bad: #ff8573;
+  --bg: #f6f8f9;
+  --surface: #ffffff;
+  --ink: #17242f;
+  --muted: #6a7b88;
+  --line: #e3eaed;
+  --accent: #2a9d8f;
+  --accent-deep: #1f7a6f;
+  --accent-soft: #e2f3f0;
+  --blue: #4c6ad6;
+  --blue-soft: #e7ecfb;
+  --ok: #e0a63b;
+  --ok-soft: #fbf1dc;
   --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
-  --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ease: cubic-bezier(.22, .8, .2, 1);
+  --shadow: 0 1px 2px rgba(23, 36, 47, .04), 0 8px 24px rgba(23, 36, 47, .06);
+  --shadow-lg: 0 2px 6px rgba(23, 36, 47, .05), 0 30px 80px rgba(23, 36, 47, .14);
+  /* the intro film waits in the bottom-right corner during the pitch */
+  --pip-w: 19vw;
+  --pip-h: calc(19vw * 1080 / 1934);
+  --pip-gap: 1.8vw;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100%; background: radial-gradient(120% 90% at 50% 35%, var(--bg), var(--bg-deep)); color: var(--ink); font-family: var(--sans); overflow: hidden; }
-body.paused *, body.paused *::before, body.paused *::after { animation-play-state: paused !important; }
-body.running { cursor: none; }
-
-/* soft moving light behind everything */
-.glow { position: fixed; inset: -20%; pointer-events: none; opacity: 0; transition: opacity 2s var(--ease);
+html, body { height: 100%; overflow: hidden; }
+body { color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased;
   background:
-    radial-gradient(40% 35% at 30% 40%, rgba(62, 224, 143, .10), transparent 70%),
-    radial-gradient(35% 30% at 72% 65%, rgba(243, 189, 133, .07), transparent 70%);
-  animation: drift 24s ease-in-out infinite alternate; }
-.glow.on { opacity: 1; }
-@keyframes drift { to { transform: translate(4%, -3%) scale(1.08); } }
+    radial-gradient(1400px 700px at 10% -14%, var(--accent-soft), transparent 60%),
+    radial-gradient(1100px 650px at 108% 112%, var(--blue-soft), transparent 60%),
+    var(--bg); }
+body.idle { cursor: none; }
 
-.scene { position: fixed; inset: 0; display: grid; place-items: center; padding: 6vh 7vw;
-  opacity: 0; visibility: hidden; transition: opacity 1.1s var(--ease), visibility 0s 1.1s; }
-.scene.on { opacity: 1; visibility: visible; transition: opacity 1.1s var(--ease), visibility 0s; }
+.scene { position: fixed; inset: 0; display: grid; place-items: center; padding: 8vh 6vw;
+  opacity: 0; visibility: hidden; transition: opacity .8s var(--ease), visibility 0s .8s; }
+.scene.on { opacity: 1; visibility: visible; transition: opacity .8s var(--ease), visibility 0s; }
+.scene.instant, .scene.instant .r { transition: none; }
+.scene.pitch { padding: 7vh 6vw 21vh; }   /* keeps content clear of the film in the corner */
 
-/* reveal helper: children with .r fade up when the scene adds .in to them */
-.r { opacity: 0; transform: translateY(22px); filter: blur(6px);
-  transition: opacity 1s var(--ease), transform 1s var(--ease), filter 1s var(--ease); }
-.r.in { opacity: 1; transform: none; filter: none; }
+/* build helper: children with .r rise in when the scene adds .in */
+.r { opacity: 0; transform: translateY(18px); transition: opacity .9s var(--ease), transform .9s var(--ease); }
+.r.in { opacity: 1; transform: none; }
 
-.eyebrow { font-size: clamp(11px, 1vw, 14px); letter-spacing: .28em; text-transform: uppercase; color: var(--accent); font-weight: 500; }
-.title { font-family: var(--serif); font-weight: 400; font-size: clamp(34px, 5.4vw, 84px); line-height: 1.02; letter-spacing: -.01em; }
+.slide { width: min(1320px, 100%); }
+.eyebrow { font-size: clamp(11px, .9vw, 15px); font-weight: 600; letter-spacing: .22em; text-transform: uppercase; color: var(--accent); }
+.title { font-family: var(--serif); font-weight: 400; font-size: clamp(38px, 4.5vw, 80px); line-height: 1.02; letter-spacing: -.01em; margin-top: 14px; }
 .title em { color: var(--accent); }
-.note { color: var(--muted); font-size: clamp(11px, .95vw, 14px); }
+.lead { margin-top: 2.6vh; font-size: clamp(15px, 1.4vw, 24px); line-height: 1.45; color: var(--muted); max-width: 36ch; }
+.lead b { color: var(--ink); font-weight: 600; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow); }
 
 /* ---------- start ---------- */
-#start { z-index: 10; cursor: pointer; text-align: center; }
-#start .ring { width: 74px; height: 74px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; margin: 0 auto 22px;
-  animation: breathe 2.6s ease-in-out infinite; }
-#start .ring::after { content: ""; border-left: 14px solid var(--ink); border-top: 9px solid transparent; border-bottom: 9px solid transparent; margin-left: 4px; }
-@keyframes breathe { 50% { box-shadow: 0 0 0 14px rgba(62, 224, 143, .06); border-color: rgba(62, 224, 143, .5); } }
-#start p { color: var(--muted); font-size: 14px; letter-spacing: .04em; }
-#start kbd { font-family: var(--sans); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+#start { z-index: 50; cursor: pointer; text-align: center; }
+#start .ring { width: 76px; height: 76px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow);
+  display: grid; place-items: center; margin: 0 auto 22px; animation: breathe 2.6s ease-in-out infinite; }
+#start .ring::after { content: ""; border-left: 15px solid var(--ink); border-top: 10px solid transparent; border-bottom: 10px solid transparent; margin-left: 5px; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 14px rgba(42, 157, 143, .08), var(--shadow); border-color: rgba(42, 157, 143, .5); } }
+#start p { color: var(--muted); font-size: 14px; letter-spacing: .02em; }
+kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(--surface); border-radius: 5px; padding: 1px 6px; font-size: 12px; }
 
-/* ---------- intro video ---------- */
-#video { padding: 0; background: #000; }
-#introVideo { width: 100%; height: 100%; object-fit: contain; background: #000;
-  transition: transform 6s var(--ease), filter 3s var(--ease), opacity 3s var(--ease); }
-#video.fade #introVideo { transform: scale(1.12); filter: blur(14px) brightness(.35) saturate(.6); }
-#videoMissing { position: absolute; text-align: center; }
+/* ---------- the film: full screen, or waiting in the corner ---------- */
+#film { position: fixed; z-index: 30; left: 0; top: 0; width: 100vw; height: 100vh; background: #000; overflow: hidden; border-radius: 0;
+  transition: left 1.4s var(--ease), top 1.4s var(--ease), width 1.4s var(--ease), height 1.4s var(--ease),
+              border-radius 1.4s var(--ease), box-shadow 1.4s var(--ease), opacity .9s var(--ease); }
+#film.pip { left: calc(100vw - var(--pip-w) - var(--pip-gap)); top: calc(100vh - var(--pip-h) - var(--pip-gap));
+  width: var(--pip-w); height: var(--pip-h); border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(23, 36, 47, .22), 0 0 0 1px rgba(23, 36, 47, .08); }
+#film.gone { opacity: 0; pointer-events: none; }
+#film video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#v2 { opacity: 0; transition: opacity .35s ease; }
+#v2.show { opacity: 1; }
+#film.beckon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--accent); animation: beckon 1.6s ease-in-out infinite; }
+@keyframes beckon { 50% { box-shadow: inset 0 0 0 3px rgba(42, 157, 143, .2); } }
 
-/* ---------- bridge ---------- */
-#bridge { text-align: center; z-index: 2; }
-#bridge .title { max-width: 18ch; margin: 0 auto; }
-#bridge .title + .title { margin-top: .25em; }
+#retry { position: absolute; left: 50%; top: 70%; z-index: 2; display: inline-flex; align-items: center; gap: .55em;
+  padding: .75em 1.7em .75em 1.4em; border: 0; border-radius: 999px; background: #fff; color: var(--ink);
+  font: 700 clamp(18px, 1.7vw, 30px) var(--sans); letter-spacing: .01em; cursor: pointer;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .35); opacity: 0; transform: translate(-50%, 14px) scale(.96); pointer-events: none;
+  transition: opacity .6s var(--ease), transform .6s var(--ease); }
+#film.retry-ready #retry { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#film.retry-ready #retry::after { content: ""; position: absolute; inset: 0; border-radius: inherit; animation: ping 1.8s ease-out infinite; }
+@keyframes ping { from { box-shadow: 0 0 0 0 rgba(255, 255, 255, .55); } to { box-shadow: 0 0 0 20px rgba(255, 255, 255, 0); } }
+#retry svg { width: 1.05em; height: 1.05em; color: var(--accent); transition: transform .6s var(--ease); }
+#retry:hover svg { transform: rotate(-200deg); }
 
-/* ---------- brand ---------- */
-#brand { text-align: center; }
-.wordmark { font-family: var(--serif); font-size: clamp(64px, 13vw, 210px); line-height: .9; letter-spacing: -.02em; display: inline-flex; }
+/* ---------- live demo (embedded app) ---------- */
+#demo { position: fixed; inset: 0; z-index: 20; background: var(--bg); opacity: 0; visibility: hidden;
+  transition: opacity .9s var(--ease), visibility 0s .9s; }
+#demo.on { opacity: 1; visibility: visible; transition: opacity .9s var(--ease), visibility 0s; }
+#demoFrame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+#demoBar { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; opacity: .5; transition: opacity .25s; }
+#demoBar:hover { opacity: 1; }
+#demoBar button { font: 600 12px var(--sans); color: var(--ink); background: rgba(255, 255, 255, .94); border: 1px solid var(--line);
+  border-radius: 999px; padding: 7px 13px; cursor: pointer; box-shadow: var(--shadow); }
+#demoBar button.go { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+/* ---------- 2 · what we built ---------- */
+.two { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 5vw; align-items: center; }
+.patient { position: relative; width: min(100%, 60vh); aspect-ratio: 1; justify-self: center; border-radius: 28px; overflow: hidden;
+  background: #dfe7ea; box-shadow: var(--shadow-lg); }
+.patient img, .patient video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.patient video { opacity: 0; transition: opacity .8s ease; }
+.patient video.show { opacity: 1; }
+.live { position: absolute; top: 16px; left: 16px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600;
+  letter-spacing: .12em; text-transform: uppercase; background: rgba(255, 255, 255, .88); padding: 7px 12px; border-radius: 999px; }
+.live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: blink 1.4s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+.bubble { position: absolute; left: 6%; right: 6%; bottom: 6%; background: rgba(255, 255, 255, .94); border-radius: 16px;
+  padding: .8em 1em; font-size: clamp(13px, 1.15vw, 19px); line-height: 1.35; box-shadow: var(--shadow); }
+.bubble small { display: block; font-size: .72em; color: var(--muted); font-weight: 600; letter-spacing: .04em; margin-bottom: 3px; }
+.levels { margin-top: 4.5vh; }
+.seg { display: inline-flex; padding: 5px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow); }
+.seg span { padding: .55em 1.35em; border-radius: 999px; font-weight: 600; font-size: clamp(13px, 1.1vw, 18px); color: var(--muted);
+  transition: background .5s var(--ease), color .5s var(--ease); }
+.seg span.on { background: var(--accent); color: #fff; }
+.levelText { margin-top: 14px; font-size: clamp(14px, 1.2vw, 20px); line-height: 1.4; min-height: 2.9em; max-width: 40ch; transition: opacity .3s; }
+.levelText.out { opacity: 0; }
+
+/* ---------- 3 · real exam material ---------- */
+.material { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 6vw; align-items: center; }
+.stack { position: relative; width: min(100%, 38vh); aspect-ratio: 1 / 1.32; justify-self: center; }
+.sheet { position: absolute; inset: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+  padding: 10% 11%; transition: transform 1.3s var(--ease); }
+.sheet i { display: block; height: 6px; border-radius: 4px; background: #e9eff2; margin-bottom: 9px; }
+.sheet i:nth-child(3n) { width: 82%; } .sheet i:nth-child(4n) { width: 64%; }
+.sheet .hd { font-family: var(--serif); font-size: clamp(16px, 1.6vw, 26px); line-height: 1.1; margin-bottom: 4px; }
+.sheet .sub { font-size: clamp(9px, .7vw, 12px); color: var(--muted); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 16px; }
+.stack.in .sheet:nth-child(1) { transform: rotate(-11deg) translate(-16%, 5%); }
+.stack.in .sheet:nth-child(2) { transform: rotate(-6deg) translate(-9%, 2%); }
+.stack.in .sheet:nth-child(3) { transform: rotate(-2deg) translate(-3%, 1%); }
+.stack.in .sheet:nth-child(4) { transform: rotate(3deg) translate(4%, -1%); }
+.huge { font-family: var(--serif); font-size: clamp(110px, 14vw, 240px); line-height: .85; letter-spacing: -.03em; margin-top: 2vh; font-variant-numeric: tabular-nums; }
+.huge small { font-size: .24em; color: var(--accent); letter-spacing: 0; margin-left: .15em; }
+.split { margin-top: 4vh; max-width: 560px; }
+.split .barrow { display: flex; gap: 3px; height: 12px; }
+.split .barrow i { width: 0; border-radius: 4px; background: var(--c); transition: width 1.2s var(--ease); }
+.split .legend { display: flex; gap: 8px 20px; flex-wrap: wrap; margin-top: 12px; font-size: clamp(12px, 1vw, 16px); color: var(--muted); }
+.split .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; background: var(--c); }
+.c1 { --c: var(--accent); } .c2 { --c: var(--blue); } .c3 { --c: var(--ok); }
+
+/* ---------- 4 · how it works ---------- */
+.rail { --n: 4; position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); margin-top: 6vh; }
+.rail .line, .rail .fill { position: absolute; top: calc(clamp(28px, 2.9vw, 50px) + 9px); left: calc(50% / var(--n)); height: 2px; border-radius: 2px; }
+.rail .line { right: calc(50% / var(--n)); background: var(--line); }
+.rail .fill { width: 0; background: var(--accent); transition: width 1.1s var(--ease); }
+.st { text-align: center; position: relative; padding: 0 8px; }
+.st .verb { font-family: var(--serif); font-style: italic; font-size: clamp(28px, 2.9vw, 50px); line-height: 1; color: var(--muted); transition: color .7s var(--ease); }
+.st .dot { display: block; width: 18px; height: 18px; margin: 0 auto; border-radius: 50%; background: var(--surface); border: 2px solid var(--line);
+  position: relative; z-index: 1; transition: all .7s var(--ease); }
+.st b { display: block; margin-top: 18px; font-weight: 700; font-size: clamp(14px, 1.3vw, 21px); }
+.st span { display: block; margin-top: 4px; min-height: 2.7em; color: var(--muted); font-size: clamp(11px, .95vw, 15px); line-height: 1.35; }
+.st em { display: inline-block; margin-top: 10px; font-style: normal; font-weight: 600; font-size: clamp(11px, .9vw, 14px); color: var(--accent-deep);
+  background: var(--accent-soft); padding: 4px 10px; border-radius: 999px; opacity: 0; transition: opacity .6s var(--ease); }
+.st.on .verb { color: var(--ink); }
+.st.on .dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 7px rgba(42, 157, 143, .14); }
+.st.on em { opacity: 1; }
+.decisions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.6vw; margin-top: 6vh; }
+.decision { padding: clamp(14px, 1.4vw, 24px); }
+.decision b { display: block; font-size: clamp(13px, 1.1vw, 18px); font-weight: 700; }
+.decision p { margin-top: 6px; color: var(--muted); font-size: clamp(12px, .98vw, 16px); line-height: 1.42; }
+
+/* ---------- 5 · vision ---------- */
+.vision .title { max-width: 28ch; }
+#crowd { display: block; width: 100%; height: 24vh; margin-top: 5vh; }
+.crowd-legend { display: flex; justify-content: space-between; gap: 20px; margin-top: 12px; font-size: clamp(12px, 1vw, 16px); color: var(--muted); }
+.crowd-legend b { color: var(--ink); font-weight: 600; }
+
+/* ---------- 6 · feedback ---------- */
+.fb { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5vw; align-items: center; }
+.loop { display: flex; align-items: flex-start; margin-top: 5.5vh; max-width: 520px; }
+.node { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: none; width: clamp(80px, 7vw, 120px); }
+.node .ic { width: clamp(52px, 4.4vw, 76px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--muted); transition: all .5s var(--ease); }
+.node .ic svg { width: 44%; height: 44%; }
+.node span { font-weight: 600; font-size: clamp(12px, 1.05vw, 17px); color: var(--muted); text-align: center; transition: color .5s; }
+.node.on .ic { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 0 0 8px rgba(42, 157, 143, .14), var(--shadow); }
+.node.on span { color: var(--ink); }
+.arrow { flex: 1; height: 2px; background: var(--line); margin-top: calc(clamp(52px, 4.4vw, 76px) / 2); position: relative; border-radius: 2px; }
+.arrow i { position: absolute; inset: 0; width: 0; background: var(--accent); border-radius: inherit; transition: width .6s var(--ease); }
+.arrow.in i { width: 100%; }
+.report { padding: clamp(20px, 2.2vw, 36px); width: 100%; max-width: 560px; justify-self: end; }
+.rep-head { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.rep-head b { display: block; font-size: clamp(16px, 1.4vw, 24px); }
+.rep-head span { color: var(--muted); font-size: clamp(12px, .95vw, 15px); }
+.score { position: relative; width: clamp(64px, 5.6vw, 96px); aspect-ratio: 1; flex: none; }
+.score svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.score circle { fill: none; stroke-width: 6; }
+.score .bgc { stroke: var(--line); }
+.score .fgc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 176; stroke-dashoffset: 176; transition: stroke-dashoffset 1.6s var(--ease); }
+.score b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--serif); font-weight: 400; font-size: clamp(24px, 2.3vw, 40px); }
+.bars { display: grid; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.bar { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; font-size: clamp(12px, 1vw, 16px); }
+.bar em { font-style: normal; font-weight: 600; }
+.bar .track { grid-column: 1 / -1; height: 8px; border-radius: 8px; background: var(--line); overflow: hidden; }
+.bar .track i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width 1.4s var(--ease); }
+.bar.mid .track i { background: var(--ok); }
+.tips { padding-top: 16px; display: grid; gap: 10px; }
+.tips .lab { font-size: clamp(10px, .8vw, 12px); font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
+.tip { display: grid; grid-template-columns: 24px 1fr; gap: 12px; font-size: clamp(12px, 1vw, 16px); line-height: 1.42; }
+.tip .n { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-deep); font-weight: 700; font-size: 12px; display: grid; place-items: center; }
+
+/* ---------- 9 · end ---------- */
+#s-end { text-align: center; }
+.wordmark { font-family: var(--serif); font-size: clamp(72px, 13vw, 220px); line-height: .9; letter-spacing: -.02em; display: inline-flex; color: var(--ink); }
 .wordmark span { display: inline-block; opacity: 0; transform: translateY(.25em); filter: blur(10px);
   transition: opacity 1.1s var(--ease), transform 1.1s var(--ease), filter 1.1s var(--ease); }
 .wordmark.in span { opacity: 1; transform: none; filter: none; }
 .wordmark .dot { color: var(--accent); animation: dotIn .8s var(--ease) both; }
 @keyframes dotIn { from { opacity: 0; transform: translateY(.2em); } }
-.rule { height: 1px; width: 0; background: linear-gradient(90deg, transparent, var(--accent), transparent); margin: 3vh auto; transition: width 1.6s var(--ease); }
+.rule { height: 1px; width: 0; background: linear-gradient(90deg, transparent, var(--accent), transparent); margin: 3.2vh auto; transition: width 1.6s var(--ease); }
 .rule.in { width: min(420px, 50vw); }
-#brand .tag { font-size: clamp(15px, 1.6vw, 24px); color: var(--muted); font-weight: 300; }
-
-/* ---------- avatar ---------- */
-.avatar-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 5vw; align-items: center; width: min(1300px, 100%); }
-.face { position: relative; aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: #111;
-  box-shadow: 0 40px 120px rgba(0, 0, 0, .6), 0 0 0 1px var(--line); }
-.face video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .9s ease; }
-.face video.show { opacity: 1; }
-.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform-origin: 50% 38%; }
-.scene.on .face img { animation: slowZoom 14s cubic-bezier(.25, .1, .25, 1) both; }
-@keyframes slowZoom { from { transform: scale(1); } to { transform: scale(1.09); } }
-.face .live { position: absolute; top: 16px; left: 16px; display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
-  background: rgba(0, 0, 0, .45); backdrop-filter: blur(8px); padding: 7px 12px; border-radius: 999px; }
-.face .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: blink 1.4s ease-in-out infinite; }
-@keyframes blink { 50% { opacity: .25; } }
-.caption { position: absolute; left: 6%; right: 6%; bottom: 6%; text-align: center; font-size: clamp(14px, 1.45vw, 21px); line-height: 1.35;
-  background: rgba(0, 0, 0, .55); backdrop-filter: blur(10px); padding: .7em 1em; border-radius: 14px; opacity: 0; transform: translateY(8px); transition: .5s var(--ease); }
-.caption.in { opacity: 1; transform: none; }
-.side .title { font-size: clamp(30px, 4vw, 62px); margin: 14px 0 22px; }
-.patient-card { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 4px; }
-.patient-card b { font-weight: 500; font-size: clamp(15px, 1.4vw, 20px); }
-.patient-card span { color: var(--muted); font-size: clamp(13px, 1.1vw, 16px); }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
-.chip { font-size: clamp(11px, 1vw, 14px); padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); transition: all .5s var(--ease); }
-.chip.hot { color: var(--bg); background: var(--accent); border-color: var(--accent); }
-.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 30px; }
-.facts div { border-left: 1px solid var(--accent); padding-left: 12px; }
-.facts strong { display: block; font-family: var(--serif); font-weight: 400; font-size: clamp(24px, 2.6vw, 40px); }
-.facts span { color: var(--muted); font-size: clamp(11px, .95vw, 14px); }
-
-/* ---------- app (real screenshots) ---------- */
-.app { display: grid; grid-template-columns: 1.55fr 1fr; gap: 4.5vw; align-items: center; width: min(1400px, 100%); }
-.browser { border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 50px 120px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .12); }
-.browser .bar { height: 30px; background: #e9edf2; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
-.browser .bar i { width: 10px; height: 10px; border-radius: 50%; background: #cfd6de; }
-.browser .bar span { margin-left: 12px; font-size: 11px; color: #6b7684; font-family: var(--sans); }
-.shots { position: relative; aspect-ratio: 16 / 10; overflow: hidden; }
-.shots img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transform: scale(1.02); transition: opacity .9s var(--ease), transform 8s ease-out; }
-.shots img.show { opacity: 1; transform: scale(1); }
-.app-text .step { font-size: clamp(11px, 1vw, 14px); letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
-.app-text .step b { color: var(--muted); font-weight: 400; }
-.app-text h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(34px, 4vw, 64px); line-height: 1.02; margin: 12px 0 16px; }
-.app-text .what { font-size: clamp(15px, 1.35vw, 20px); line-height: 1.4; }
-.app-text .behind { margin-top: 4.5vh; display: grid; gap: 14px; }
-.app-text .behind .lab { font-size: clamp(10px, .85vw, 12px); letter-spacing: .24em; text-transform: uppercase; color: var(--muted); }
-#appBehind { display: grid; gap: 12px; }
-.app-text .behind p { border-left: 2px solid var(--accent); padding-left: 14px; font-size: clamp(13px, 1.12vw, 17px); line-height: 1.4; color: var(--ink); }
-.app-text .swap { transition: opacity .45s var(--ease), transform .45s var(--ease); }
-.app-text .swap.out { opacity: 0; transform: translateY(8px); }
-
-/* ---------- tech ---------- */
-.rail { --n: 4; position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); margin-top: 9vh; }
-.rail .line, .rail .fill { position: absolute; top: calc(clamp(30px, 3.4vw, 54px) + 9px); left: 12.5%; height: 1px; }
-.rail .line { right: 12.5%; background: var(--line); }
-.rail .fill { width: 0; background: var(--accent); box-shadow: 0 0 12px var(--accent); transition: width 1.2s var(--ease); }
-.st { text-align: center; position: relative; }
-.st .verb { font-family: var(--serif); font-style: italic; font-size: clamp(30px, 3.4vw, 54px); line-height: 1; color: var(--muted); transition: color .8s var(--ease); }
-.st .dot { display: block; width: 18px; height: 18px; margin: 0 auto; border-radius: 50%; background: var(--bg); border: 1px solid var(--muted); position: relative; z-index: 1; transition: all .8s var(--ease); }
-.st b { display: block; margin-top: 22px; font-weight: 500; font-size: clamp(15px, 1.4vw, 21px); }
-.st span { display: block; margin-top: 4px; color: var(--muted); font-size: clamp(12px, 1vw, 15px); }
-.st.on .verb { color: var(--ink); }
-.st.on .dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 8px rgba(62, 224, 143, .15), 0 0 24px var(--accent); }
-.branch { position: relative; width: 25%; margin: 0 0 0 25%; text-align: center; padding-top: 7vh; }
-.branch::before { content: ""; position: absolute; top: 4px; left: 50%; width: 1px; height: 0; background: var(--accent); box-shadow: 0 0 10px var(--accent); transition: height 1.2s var(--ease); }
-.branch.in::before { height: calc(7vh - 14px); }
-.branch b { font-weight: 500; font-size: clamp(14px, 1.25vw, 19px); }
-.branch .verb { font-family: var(--serif); font-style: italic; font-size: clamp(22px, 2.2vw, 34px); color: var(--accent); display: block; margin-bottom: 4px; }
-.branch span { display: block; color: var(--muted); font-size: clamp(12px, 1vw, 15px); margin-top: 3px; }
-.built { margin-top: 3vh; text-align: center; }
-.fact { margin-top: 5vh; min-height: 2.6em; text-align: center; font-family: var(--serif); font-size: clamp(18px, 1.9vw, 30px); line-height: 1.25;
-  opacity: 0; transform: translateY(8px); transition: opacity .5s var(--ease), transform .5s var(--ease); }
-.fact.in { opacity: 1; transform: none; }
-.fact .how { font-family: var(--sans); font-size: clamp(10px, .8vw, 12px); letter-spacing: .24em; text-transform: uppercase; color: var(--accent); margin-right: 14px; vertical-align: .35em; }
-/* ---------- numbers (data) ---------- */
-.wrap { width: min(1300px, 100%); }
-.head { margin-bottom: 6vh; }
-.head .title { margin-top: 14px; max-width: 20ch; }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.4vw; }
-.stat { border-top: 1px solid var(--line); padding-top: 22px; position: relative; }
-.stat::before { content: ""; position: absolute; top: -1px; left: 0; height: 1px; width: 0; background: var(--accent); transition: width 1.4s var(--ease); }
-.stat.in::before { width: 100%; }
-.big { font-family: var(--serif); font-size: clamp(48px, 7vw, 116px); line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.big small { font-size: .45em; color: var(--accent); margin-left: .08em; }
-.stat p { margin-top: 12px; font-size: clamp(13px, 1.15vw, 17px); line-height: 1.4; }
-.stat .note { margin-top: 6px; display: block; }
-
-/* ---------- speed ---------- */
-.speed { display: grid; grid-template-columns: 1.1fr 1fr; gap: 5vw; align-items: end; }
-.hero-num { margin-top: 3vh; font-family: var(--serif); font-size: clamp(110px, 17vw, 290px); line-height: .82; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.hero-num small { font-size: .32em; color: var(--accent); letter-spacing: 0; margin-left: .1em; }
-.speed .lead { font-size: clamp(15px, 1.5vw, 22px); margin-top: 18px; max-width: 26ch; line-height: 1.35; }
-.track { margin-top: 7vh; grid-column: 1 / -1; }
-.lanes { position: relative; height: 54px; border-radius: 12px; background: rgba(255, 255, 255, .04); overflow: hidden; display: flex; }
-.lane { height: 100%; width: 0; display: flex; align-items: center; padding: 0 14px; font-size: clamp(11px, 1vw, 14px); white-space: nowrap; overflow: hidden;
-  transition: width 1.1s var(--ease); }
-.lane.a { background: rgba(255, 255, 255, .10); }
-.lane.b { background: var(--accent-dim); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(62, 224, 143, .35); }
-.lane.c { background: rgba(243, 189, 133, .14); color: var(--warm); box-shadow: inset 0 0 0 1px rgba(243, 189, 133, .35); }
-.track .legend { display: flex; justify-content: space-between; margin-top: 10px; }
-.mini { display: grid; gap: 22px; }
-.mini div { border-top: 1px solid var(--line); padding-top: 14px; }
-.mini strong { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3.4vw, 54px); display: block; line-height: 1; }
-.mini span { color: var(--muted); font-size: clamp(12px, 1.05vw, 15px); }
-
-/* ---------- feedback ---------- */
-.fb { display: grid; grid-template-columns: 1fr 1.25fr; gap: 3vw; margin-top: 2vh; }
-.panel { border: 1px solid var(--line); border-radius: 22px; padding: clamp(18px, 2.2vw, 34px); background: rgba(255, 255, 255, .025); }
-.panel h3 { font-weight: 500; font-size: clamp(12px, 1vw, 14px); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); margin-bottom: 20px; }
-.reading { display: grid; gap: 14px; }
-.reading .row { display: flex; justify-content: space-between; align-items: center; font-size: clamp(14px, 1.3vw, 19px); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.pill { font-size: .8em; padding: 5px 12px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); transition: all .5s var(--ease); }
-.pill.warn { background: rgba(243, 189, 133, .14); color: var(--warm); }
-.meter { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .07); overflow: hidden; margin-top: 4px; }
-.meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 1.6s var(--ease); }
-.checks { display: grid; gap: 10px; }
-.check { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; font-size: clamp(13px, 1.2vw, 18px); line-height: 1.35; }
-.check .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; margin-top: 1px; }
-.check.ok .ic { background: var(--accent-dim); color: var(--accent); }
-.check.miss .ic { background: rgba(255, 133, 115, .15); color: var(--bad); }
-.check small { display: block; color: var(--muted); font-size: .8em; margin-top: 2px; }
-.score { display: flex; align-items: center; gap: 18px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
-.score svg { width: 64px; height: 64px; transform: rotate(-90deg); }
-.score circle { fill: none; stroke-width: 6; }
-.score .bgc { stroke: rgba(255, 255, 255, .08); }
-.score .fgc { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 176; stroke-dashoffset: 176; transition: stroke-dashoffset 1.8s var(--ease); }
-.score b { font-family: var(--serif); font-weight: 400; font-size: clamp(30px, 3vw, 46px); }
-
-/* ---------- doctors ---------- */
-.docs { display: grid; grid-template-columns: .8fr 1.2fr; gap: 5vw; align-items: center; }
-.quotes { display: grid; gap: 18px; }
-blockquote { font-family: var(--serif); font-size: clamp(20px, 2.2vw, 34px); line-height: 1.2; border-left: 2px solid var(--accent); padding: 4px 0 4px 22px; }
-blockquote cite { display: block; margin-top: 10px; font-family: var(--sans); font-style: normal; font-size: clamp(12px, 1vw, 14px); color: var(--muted); }
-.ph { color: var(--warm); }
-
-/* ---------- end ---------- */
-#end { text-align: center; }
-#end .tag { font-family: var(--serif); font-style: italic; font-size: clamp(22px, 2.6vw, 40px); color: var(--muted); }
-
-/* progress + hint */
-#progress { position: fixed; left: 0; bottom: 0; height: 2px; background: var(--accent); width: 0; opacity: .5; z-index: 20; transition: width .3s linear; }
-#pausedHint { position: fixed; top: 20px; right: 24px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); opacity: 0; transition: opacity .3s; z-index: 20; }
-body.paused #pausedHint { opacity: 1; }
+#s-end .tag { font-size: clamp(16px, 1.7vw, 26px); color: var(--muted); }
 
 @media (max-width: 860px) {
-  .avatar-grid, .speed, .fb, .docs { grid-template-columns: 1fr; }
-  .flow { grid-template-columns: 1fr 1fr; }
-  .stats { grid-template-columns: repeat(2, 1fr); row-gap: 5vh; }
-  .face { max-width: 60vh; }
+  .two, .material, .fb { grid-template-columns: 1fr; }
+  .decisions { grid-template-columns: 1fr; }
 }
-@media (prefers-reduced-motion: reduce) { .glow { animation: none; } }
 </style>
 </head>
 <body>
-<div class="glow" id="glow"></div>
 
 <section class="scene on" id="start">
   <div>
     <div class="ring"></div>
-    <p>Click to start · <kbd>Space</kbd> pause · <kbd>→</kbd> skip · <kbd>F</kbd> fullscreen</p>
+    <p>Click to start · <kbd>→</kbd> next · <kbd>←</kbd> back · <kbd>F</kbd> fullscreen</p>
   </div>
 </section>
 
-<section class="scene" id="video">
-  <video id="introVideo" playsinline preload="auto"></video>
-  <div id="videoMissing" hidden>
-    <div class="eyebrow">Intro scene</div>
-    <p class="note" style="margin-top:10px">Video not found. Put it next to this file as <b>intro.mov</b>.</p>
+<!-- 1 · intro film (shown by #film) -->
+<section class="scene" id="s-intro"></section>
+
+<!-- 2 · what we built -->
+<section class="scene pitch" id="s-built">
+  <div class="slide two">
+    <div class="patient r">
+      <img id="markusImg" alt="Markus, the virtual patient">
+      <video id="markusIdle" muted loop playsinline preload="auto"></video>
+      <div class="live"><i></i>Live patient</div>
+      <div class="bubble"><small>MARKUS, 47</small>“It's been burning in my chest since last night.”</div>
+    </div>
+    <div>
+      <div class="eyebrow r">What we built</div>
+      <h1 class="title r">A patient you can <em>really talk to.</em></h1>
+      <p class="lead r">Real-time, human-realistic conversations. You take the history, he answers with his own <b>voice, face and emotions</b>, and you work out the diagnosis.</p>
+      <div class="levels r">
+        <div class="seg" id="seg"><span>Easy</span><span>Medium</span><span>Hard</span></div>
+        <p class="levelText" id="levelText"></p>
+      </div>
+    </div>
   </div>
 </section>
 
-<section class="scene" id="bridge">
-  <div>
-    <h1 class="title r">Every doctor has a first difficult conversation.</h1>
-    <h1 class="title r"><em>It shouldn't be with a real patient.</em></h1>
+<!-- 3 · real exam material -->
+<section class="scene pitch" id="s-material">
+  <div class="slide material">
+    <div class="stack r" id="stack">
+      <div class="sheet"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="sheet"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="sheet"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="sheet"><div class="hd">Fachsprachprüfung</div><div class="sub">Patientenfall · Anamnese</div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div>
+      <div class="eyebrow r">Real exam material</div>
+      <div class="huge r"><span id="pages">0</span><small>pages</small></div>
+      <p class="lead r">from a real <b>Fachsprachprüfung</b>, the medical German exam for doctors trained abroad. We got it through direct contact with a doctor.</p>
+      <div class="split r">
+        <div class="barrow"><i class="c1" data-w="149"></i><i class="c2" data-w="50"></i><i class="c3" data-w="30"></i></div>
+        <div class="legend"><span class="c1">Exam cases · 149</span><span class="c2">GERD protocol · 50</span><span class="c3">DVT protocol · 30</span></div>
+      </div>
+    </div>
   </div>
 </section>
 
-<section class="scene" id="brand">
+<!-- 4 · how it works (filled from TECH below) -->
+<section class="scene pitch" id="s-tech">
+  <div class="slide">
+    <div class="eyebrow r">How it works</div>
+    <h1 class="title r" id="techTitle"></h1>
+    <div class="rail r" id="rail"></div>
+    <div class="decisions" id="decisions"></div>
+  </div>
+</section>
+
+<!-- 5 · vision -->
+<section class="scene pitch" id="s-vision">
+  <div class="slide vision">
+    <div class="eyebrow r">Where we're going</div>
+    <h1 class="title r">Thousands of active users,<br><em>practising before it matters.</em></h1>
+    <canvas id="crowd" class="r"></canvas>
+    <div class="crowd-legend r"><span><b>Today:</b> working software, built on real exam cases</span><span><b>Next:</b> thousands of students and doctors</span></div>
+  </div>
+</section>
+
+<!-- 6 · feedback -->
+<section class="scene pitch" id="s-feedback">
+  <div class="slide fb">
+    <div>
+      <div class="eyebrow r">After every conversation</div>
+      <h1 class="title r">Feedback you<br>can <em>act on.</em></h1>
+      <p class="lead r">A score, what you missed and exactly what to do next time. Then you try again, and get better.</p>
+      <div class="loop r" id="loop">
+        <div class="node"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></div><span>Talk</span></div>
+        <div class="arrow"><i></i></div>
+        <div class="node"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l2 2 4-4"/><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 17h8"/></svg></div><span>Get feedback</span></div>
+        <div class="arrow"><i></i></div>
+        <div class="node"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></svg></div><span>Try again</span></div>
+      </div>
+    </div>
+    <div class="report card r">
+      <div class="rep-head">
+        <div><b>Exam report</b><span>Man, 47, chest pain since yesterday evening</span></div>
+        <div class="score"><svg viewBox="0 0 64 64"><circle class="bgc" cx="32" cy="32" r="28"/><circle class="fgc" id="scoreRing" cx="32" cy="32" r="28"/></svg><b id="scoreNum">0</b></div>
+      </div>
+      <div class="bars" id="bars"></div>
+      <div class="tips" id="tips"><div class="lab">Next time</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 · retry, 8 · demo (shown by #film and #demo) -->
+<section class="scene" id="s-retry"></section>
+<section class="scene" id="s-demo"></section>
+
+<!-- 9 · end -->
+<section class="scene" id="s-end">
   <div>
     <div class="wordmark" id="wordmark"></div>
     <div class="rule"></div>
@@ -271,187 +350,89 @@ body.paused #pausedHint { opacity: 1; }
   </div>
 </section>
 
-<section class="scene" id="avatar">
-  <div class="avatar-grid">
-    <div class="face r">
-      <img id="faceImg" alt="Markus Reckmann, the virtual patient">
-      <video id="faceA" muted loop playsinline preload="auto"></video>
-      <div class="live"><i></i>Live patient</div>
-      <div class="caption" id="caption"></div>
-    </div>
-    <div class="side">
-      <div class="eyebrow r">Meet the patient</div>
-      <h2 class="title r">He talks, he answers, <em>he feels.</em></h2>
-      <div class="patient-card r">
-        <b>Markus Reckmann, 47</b>
-        <span>Police officer · burning chest pain since last night</span>
-      </div>
-    </div>
+<div id="demo">
+  <iframe id="demoFrame" name="demoFrame" title="Solivea live demo" allow="microphone; camera; autoplay; fullscreen; clipboard-write"></iframe>
+  <div id="demoBar">
+    <button type="button" id="demoReload" title="Reload the demo">Reload</button>
+    <button type="button" id="demoTab" title="Open the demo in a new tab">Open in tab ↗</button>
+    <button type="button" class="go" id="demoDone">Finish →</button>
   </div>
-</section>
+</div>
 
-<section class="scene" id="app">
-  <div class="app">
-    <div class="browser r">
-      <div class="bar"><i></i><i></i><i></i><span>Solivea</span></div>
-      <div class="shots">
-        <img src="ui/home.webp" data-k="home" alt="Solivea home screen">
-        <img src="ui/setup.webp" data-k="setup" alt="Exam setup with difficulty">
-        <img src="ui/talk.webp" data-k="talk" alt="Talk screen with Markus">
-        <img src="ui/end.webp" data-k="end" alt="Session summary">
-      </div>
-    </div>
-    <div class="app-text r">
-      <div class="swap" id="appSwap">
-        <div class="step" id="appStep"></div>
-        <h2 id="appTitle"></h2>
-        <p class="what" id="appWhat"></p>
-        <div class="behind"><div class="lab">Behind it</div><div id="appBehind"></div></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="scene" id="tech">
-  <div class="wrap">
-    <div class="eyebrow r">Under the hood</div>
-    <h2 class="title r" style="margin-top:14px">From your question <em>to his answer.</em></h2>
-    <div class="rail r">
-      <div class="line"></div><div class="fill"></div>
-      <div class="st"><div class="verb">hears</div><i class="dot"></i><b>Whisper</b><span>speech to text, on device</span></div>
-      <div class="st"><div class="verb">thinks</div><i class="dot"></i><b>Claude Opus</b><span>plays the patient from the case file</span></div>
-      <div class="st"><div class="verb">speaks</div><i class="dot"></i><b>Voxtral TTS</b><span>an emotional voice</span></div>
-      <div class="st"><div class="verb">moves</div><i class="dot"></i><b>Ditto</b><span>lip-synced face, live on GPU</span></div>
-    </div>
-    <div class="branch r"><span class="verb">and sees you</span><b>MediaPipe + EfficientNet</b><span>your expression and eye contact shape his reply</span></div>
-    <p class="fact" id="fact"><span class="how">How</span><span id="factText"></span></p>
-    <p class="built note r">Built with React · FastAPI · WebSockets · FLUX.2 for the patient's portraits</p>
-  </div>
-</section>
-
-<section class="scene" id="data">
-  <div class="wrap">
-    <div class="head">
-      <div class="eyebrow r">Built on real material</div>
-      <h2 class="title r">Grounded in <em>clinical cases</em>, not invented ones.</h2>
-    </div>
-    <div class="stats" id="stats"></div>
-  </div>
-</section>
-
-<section class="scene" id="speed">
-  <div class="wrap speed">
-    <div>
-      <div class="eyebrow r">Fast enough to feel real</div>
-      <div class="hero-num r"><span id="speedNum">0.0</span><small>s</small></div>
-      <p class="lead r">until the patient knows what to say. Median, measured across a 7-question history.</p>
-    </div>
-    <div class="mini">
-      <div class="r"><strong>~1 s</strong><span>to his voice and moving face</span></div>
-      <div class="r"><strong>40–54 fps</strong><span>face rendering, 25 needed</span></div>
-      <div class="r"><strong>10–20 ms</strong><span>to read the student's expression</span></div>
-    </div>
-    <div class="track r">
-      <div class="lanes">
-        <div class="lane a" data-w="22">You ask</div>
-        <div class="lane b" data-w="40">Patient thinks · 1.8 s</div>
-        <div class="lane c" data-w="38">Voice + face · ~1 s to first sound</div>
-      </div>
-      <div class="legend note"><span>question ends</span><span>he answers, in character, with emotion</span></div>
-    </div>
-  </div>
-</section>
-
-<section class="scene" id="feedback">
-  <div class="wrap">
-    <div class="eyebrow r">Feedback</div>
-    <h2 class="title r" style="margin:14px 0 4vh">It watches how you talk,<br><em>not just what you ask.</em></h2>
-    <div class="fb">
-      <div class="panel r">
-        <h3>While you talk</h3>
-        <div class="reading">
-          <div class="row"><span>Eye contact</span><span class="pill" id="eye">steady</span></div>
-          <div class="row"><span>Your expression</span><span class="pill" id="expr">calm</span></div>
-          <div>
-            <div class="row" style="border:0;padding:0"><span>Patient's trust</span><span class="note" id="trustTxt">guarded</span></div>
-            <div class="meter"><i id="trust"></i></div>
-          </div>
-        </div>
-      </div>
-      <div class="panel r">
-        <h3>After you talk</h3>
-        <div class="checks" id="checks"></div>
-        <div class="score">
-          <svg viewBox="0 0 64 64"><circle class="bgc" cx="32" cy="32" r="28"/><circle class="fgc" id="ring" cx="32" cy="32" r="28"/></svg>
-          <div><b id="scoreNum">0</b><span class="note"> / 100 history-taking</span></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="scene" id="doctors">
-  <div class="wrap docs">
-    <div>
-      <div class="eyebrow r">Tested with real users</div>
-      <div class="big r" style="margin-top:16px" id="docCount"></div>
-      <p class="r" style="font-size:clamp(16px,1.6vw,24px);margin-top:10px" id="docLabel"></p>
-    </div>
-    <div class="quotes" id="quotes"></div>
-  </div>
-</section>
-
-<section class="scene" id="end">
-  <div>
-    <div class="wordmark" id="wordmark2"></div>
-    <div class="rule"></div>
-    <p class="tag r">Practise the conversation before it matters.</p>
-  </div>
-</section>
-
-<div id="progress"></div>
-<div id="pausedHint">Paused</div>
+<div id="film" class="gone">
+  <video id="v1" playsinline preload="auto"></video>
+  <video id="v2" playsinline preload="auto"></video>
+  <button type="button" id="retry">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/></svg>
+    Retry
+  </button>
+</div>
 
 <script>
 /* ===================== EDIT HERE ===================== */
 const CONFIG = {
-  introVideo: "intro.mov",                       // the filmed junior-doctor scene, next to this file
-  face: "../pipeline/assets/faces/markus/neutral.png",   // Markus, the patient the talk screen uses
-  idle: "../pipeline/assets/idle/markus/neutral.mp4",    // his idle loop, used automatically once it exists
-  // Doctor test. Text in [brackets] is shown in orange as a placeholder: replace with the real facts.
-  doctors: {
-    count: "[N]",
-    label: "doctors talked to Solivea's patient",
-    quotes: [
-      { text: "[What a doctor said after trying it]", who: "[Name], [role, e.g. resident in internal medicine]" },
-      { text: "[A second quote]", who: "[Name], [role]" },
-    ],
-  },
+  intro: "intro.mov",                                   // filmed scene: how not to do it ("mission failed")
+  zoomBack: "zoom-back.mov",                            // back into the hospital, ends on Markus's face
+  face: "../pipeline/assets/faces/markus/neutral.png",  // Markus, the patient the talk screen uses
+  idle: "../pipeline/assets/idle/markus/neutral.mp4",   // his idle loop
+  demoUrl: "https://solivea.melihy.net",                // overridden by serve.py's demo.json, which also has the password
+};
+
+const LEVELS = [   // backend/persona.py: same facts at every level, only how openly he tells them changes
+  "Talkative. Answers fully, adds a detail you'd want and hints at his fear early.",
+  "An ordinary patient. Honest, but answers only what you ask.",
+  "Guarded. Plays things down and drifts off topic. He never lies, you have to dig.",
+];
+
+const TECH = {   // from the code: backend/llm.py, stt.py, remote_stt.py, grader.py, pipeline/server/*, pipeline/README.md
+  title: "From your question <em>to his answer.</em>",
+  stations: [      // { verb, name, where, stat }; stats are the measured ones from the code comments and README
+    { verb: "hears",  name: "Whisper large-v3-turbo", where: "self-hosted on an Apple GPU, filtered against invented words", stat: "~0.4 s" },
+    { verb: "thinks", name: "Claude Opus",            where: "plays Markus from the real case file, one live session per exam", stat: "~1.5–2 s" },
+    { verb: "speaks", name: "Voxtral TTS",            where: "streams his voice, with the emotion of every line", stat: "first audio 0.3–0.6 s" },
+    { verb: "moves",  name: "Ditto + GFPGAN",         where: "lip-synced face, live on an RTX 5090", stat: "27–30 fps" },
+  ],
+  decisions: [     // { title, text }
+    { title: "One live patient per exam",
+      text: "Claude runs as one persistent process, and we take the reply the moment the model finishes. That saves about 4 s on every question." },
+    { title: "Voice first, face locked to it",
+      text: "Audio streams to the browser and the GPU at once. Frame i plays at i × 40 ms of audio, so the lips never drift. GPU gone? He keeps talking." },
+    { title: "Graded while you talk",
+      text: "A second model, Claude Sonnet, checks every exchange in the background and credits only what you asked. Code turns that into the score." },
+  ],
+};
+
+const REPORT = {   // frontend/src/lib/sampleReport.js: the results screen's real report contract
+  score: 72,
+  parts: [["History taking", 80], ["Dangerous causes ruled out", 50], ["Communication", 75]],
+  tips: [
+    "Ask about remedies from the pharmacy: he took Maaloxan and Gaviscon.",
+    "Rule out cardiac causes: pain on exertion and shortness of breath were not asked.",
+    "Summarise what you heard before ending the conversation.",
+  ],
 };
 /* ===================================================== */
 
 const $ = (s) => document.querySelector(s);
-const ph = (s) => s.replace(/\[([^\]]+)\]/g, '<span class="ph">[$1]</span>');
+const params = new URLSearchParams(location.search);
 
-// ---------- pausable timeline ----------
-let paused = false, runId = 0, current = -1, started = false;
-const ABORT = Symbol("abort");
+// ---------- timeline: every wait belongs to one scene and stops when the scene changes ----------
+let runId = 0, current = -1, started = false;
+const ABORT = Symbol("abort"), NEXT = Symbol("next");
 function wait(ms) {
   const id = runId;
+  return new Promise((res, rej) => setTimeout(() => (id === runId ? res() : rej(ABORT)), ms));
+}
+function until(target, event) {
+  const id = runId;
   return new Promise((res, rej) => {
-    let left = ms, last = performance.now();
-    (function tick() {
-      if (id !== runId) return rej(ABORT);
-      const now = performance.now();
-      if (!paused) left -= now - last;
-      last = now;
-      left <= 0 ? res() : setTimeout(tick, Math.min(30, Math.max(1, left)));
-    })();
+    const done = () => { stop(); id === runId ? res() : rej(ABORT); };
+    const t = setInterval(() => { if (id !== runId) { stop(); rej(ABORT); } }, 100);
+    const stop = () => { clearInterval(t); target.removeEventListener(event, done); };
+    target.addEventListener(event, done);
   });
 }
-const reveal = (scene, sel = ".r") => scene.querySelectorAll(sel).forEach((el) => el.classList.add("in"));
 async function stagger(els, gap) { for (const el of els) { el.classList.add("in"); await wait(gap); } }
-
 function countUp(el, to, ms, fmt = (v) => Math.round(v)) {
   const id = runId, t0 = performance.now();
   (function f() {
@@ -461,9 +442,61 @@ function countUp(el, to, ms, fmt = (v) => Math.round(v)) {
     if (p < 1) requestAnimationFrame(f);
   })();
 }
-function letters(el, word, dot = true) { el.innerHTML = [...word].map((c, i) => `<span style="transition-delay:${i * 70}ms">${c}</span>`).join("") + (dot ? `<span class="dot" style="transition-delay:${word.length * 70}ms">.</span>` : ""); }
 
-// "Avelios" -> "Solivea": every letter flies in an arc to its place in the new word (same letters, rearranged)
+// ---------- the film ----------
+const film = $("#film"), v1 = $("#v1"), v2 = $("#v2");
+v1.src = CONFIG.intro;
+v2.src = CONFIG.zoomBack;
+function filmState(state) {   // "full" | "pip" | "hidden"
+  film.classList.toggle("pip", state === "pip");
+  film.classList.toggle("gone", state === "hidden");
+  if (state !== "full") film.classList.remove("retry-ready");
+}
+function lastFrame(v) {   // paused on the closing shot ("mission failed")
+  v.pause();
+  if (v.ended) return;
+  const go = () => { v.currentTime = Math.max(0, v.duration - 0.05); };
+  v.readyState >= 1 ? go() : v.addEventListener("loadedmetadata", go, { once: true });
+}
+function retry() {
+  if (SCENES[current].id !== "s-retry") return;
+  const id = runId;
+  film.classList.remove("retry-ready");
+  v2.currentTime = 0;
+  v2.classList.add("show");
+  v2.onended = () => { if (id === runId) goTo(current + 1); };
+  v2.play().catch(() => { if (id === runId) goTo(current + 1); });
+}
+$("#retry").addEventListener("click", (e) => { e.stopPropagation(); retry(); });
+
+// ---------- the live demo: preloaded and signed in while we pitch ----------
+const demo = $("#demo"), frame = $("#demoFrame");
+let demoUrl = CONFIG.demoUrl;
+async function loadDemo() {
+  let password = "";
+  try {
+    const c = await (await fetch("demo.json", { cache: "no-store" })).json();
+    if (c.url) demoUrl = c.url;
+    password = c.password || "";
+  } catch { /* not served by serve.py: load the demo without signing in */ }
+  if (!password) { frame.src = demoUrl + "/"; return; }
+  const form = Object.assign(document.createElement("form"), { method: "POST", action: demoUrl + "/login", target: "demoFrame" });
+  for (const [name, value] of [["password", password], ["next", "/"]]) {
+    form.appendChild(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
+  }
+  document.body.appendChild(form);
+  form.submit();
+  form.remove();
+}
+$("#demoReload").addEventListener("click", loadDemo);
+$("#demoTab").addEventListener("click", () => window.open(demoUrl + "/", "_blank"));
+$("#demoDone").addEventListener("click", () => goTo(current + 1));
+
+// ---------- "Avelios" -> "Solivea": every letter flies in an arc to its place in the new word ----------
+function letters(el, word, dot = true) {
+  el.innerHTML = [...word].map((c, i) => `<span style="transition-delay:${i * 70}ms">${c}</span>`).join("")
+    + (dot ? `<span class="dot" style="transition-delay:${word.length * 70}ms">.</span>` : "");
+}
 async function anagram(w, from, to, ms = 1600) {
   const src = [...w.querySelectorAll("span")], used = new Set();
   const map = [...from].map((c) => { const j = [...to].findIndex((t, k) => !used.has(k) && t.toLowerCase() === c.toLowerCase()); used.add(j); return j; });
@@ -486,235 +519,212 @@ async function anagram(w, from, to, ms = 1600) {
     ], { duration: ms, delay: i * 60, easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
   });
   probe.remove();
-  await wait(ms + src.length * 60 + 80);   // own clock: pausable, and doesn't hang if an animation never reports "finished"
+  await wait(ms + src.length * 60 + 80);
   anims.forEach((a) => a.cancel());
   w.innerHTML = [...to].map((c) => `<span>${c}</span>`).join("") + `<span class="dot">.</span>`;
 }
 
+// ---------- the crowd: one dot today, thousands next ----------
+function crowd(canvas) {
+  const id = runId, dpr = Math.min(2, devicePixelRatio || 1);
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext("2d"); g.scale(dpr, dpr);
+  const gap = Math.max(9, Math.round(W / 110)), r = gap * 0.26;
+  const cols = Math.floor(W / gap), rows = Math.floor(H / gap);
+  const ox = (W - (cols - 1) * gap) / 2, oy = (H - (rows - 1) * gap) / 2;
+  const sx = ox, sy = oy + Math.floor(rows / 2) * gap;   // "today": the first dot, left middle
+  const dots = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const px = ox + x * gap, py = oy + y * gap;
+    dots.push({ px, py, d: Math.hypot(px - sx, (py - sy) * 1.6) + Math.random() * gap * 6 });
+  }
+  const maxD = Math.max(...dots.map((d) => d.d));
+  const t0 = performance.now(), hold = 1300, grow = 3600;
+  (function f(now) {
+    if (id !== runId) return;
+    const t = Math.max(0, Math.min(1, (now - t0 - hold) / grow)), reach = (1 - Math.pow(1 - t, 2.2)) * maxD;
+    g.clearRect(0, 0, W, H);
+    for (const d of dots) {
+      const lit = d.d <= reach;
+      g.fillStyle = lit ? "rgba(42,157,143,.85)" : "#dde5e9";
+      g.beginPath(); g.arc(d.px, d.py, r, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = "#1f7a6f"; g.beginPath(); g.arc(sx, sy, r * 1.9, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(42,157,143,.35)"; g.lineWidth = 2;
+    g.beginPath(); g.arc(sx, sy, r * 1.9 + 5 + 3 * Math.sin(now / 300), 0, Math.PI * 2); g.stroke();
+    requestAnimationFrame(f);
+  })(t0);
+}
+
 // ---------- scenes ----------
-const vid = $("#introVideo");
-vid.src = CONFIG.introVideo;
-
 const SCENES = [
-  { id: "video", async run(s) {
-      $("#glow").classList.remove("on");
-      s.classList.remove("fade");
-      let ok = true;
-      try { vid.currentTime = 0; await vid.play(); } catch (e) { ok = false; }
-      if (!ok || vid.error) { vid.hidden = true; $("#videoMissing").hidden = false; await wait(2500); return; }
-      await new Promise((res, rej) => {
-        const id = runId;
-        vid.onended = res;
-        (function guard() { if (id !== runId) { vid.pause(); return rej(ABORT); } if (!vid.ended) requestAnimationFrame(guard); })();
-      });
+  { id: "s-intro", film: "full", async run() {
+      v2.classList.remove("show");
+      v1.currentTime = 0;
+      try { await v1.play(); } catch { return NEXT; }   // no video: go straight to the pitch
+      await until(v1, "ended");
+      await wait(900);                                  // let "mission failed" land
+      return NEXT;
     },
-    keep: true },   // last frame stays behind the bridge text
+    next() { lastFrame(v1); goTo(current + 1); } },     // → during the film skips to its end
 
-  { id: "bridge", async run(s) {
-      $("#video").classList.add("on", "fade");
-      $("#glow").classList.add("on");
-      await wait(1200);
-      const [a, b] = s.querySelectorAll(".title");
-      a.classList.add("in"); await wait(2200);
-      b.classList.add("in"); await wait(2600);
-    } },
-
-  { id: "brand", async run(s) {
-      $("#video").classList.remove("on");
-      const w = $("#wordmark"); letters(w, "Avelios", false);
-      await wait(300); w.classList.add("in");
-      await wait(2400);                       // let "Avelios" sit for a moment
-      await anagram(w, "Avelios", "Solivea");
-      await wait(300); s.querySelector(".rule").classList.add("in");
-      await wait(500); reveal(s);
-      await wait(3200);
-    } },
-
-  { id: "avatar", async run(s) {
-      // Markus: still portrait with a slow zoom; if his idle loop exists, it fades in on top
-      $("#faceImg").src = CONFIG.face;
-      const A = $("#faceA");
-      A.oncanplay = () => A.classList.add("show");
-      A.onerror = () => A.classList.remove("show");
-      A.src = CONFIG.idle;
-      A.play().catch(() => {});
-      await stagger(s.querySelectorAll(".r"), 300);
-      await wait(6500);
-    } },
-
-  { id: "app", async run(s) {
-      // real screenshots of the running app (presentation/ui/), one technical challenge per part
-      const steps = [
-        { shots: ["home", "setup"], title: "Pick your patient.",
-          what: "Practice with hints, or an exam: an unknown patient behind the door, 18 minutes, three difficulties.",
-          behind: ["Every difficulty has the same facts. A hard patient never lies, he just makes you dig for them."] },
-        { shots: ["talk"], title: "Talk to him.",
-          what: "Hold Space and speak, like in a real consultation. He answers in his own voice, with his face, and you can take notes.",
-          behind: ["Whisper invents words when it hears silence, so audio is checked for real speech before it reaches the model.",
-                   "Starting the model cost about 4 s per question. One live session per exam brought replies down to under 2 s."] },
-        { shots: ["end"], title: "See what you missed.",
-          what: "Right after the conversation: time, questions asked, and whether you found the hidden fact.",
-          behind: ["Every reply is checked for the hidden fact, so we know whether you really got it out of him."] },
-      ];
-      const imgs = (k) => s.querySelector(`.shots img[data-k="${k}"]`);
-      const showShot = (k) => s.querySelectorAll(".shots img").forEach((im) => im.classList.toggle("show", im.dataset.k === k));
-      const swap = $("#appSwap");
-      showShot(null);
-      await stagger(s.querySelectorAll(":scope .app > .r"), 300);
-      for (const [i, st] of steps.entries()) {
-        swap.classList.add("out"); await wait(450);
-        $("#appStep").innerHTML = `The app <b>· ${i + 1} / ${steps.length}</b>`;
-        $("#appTitle").textContent = st.title;
-        $("#appWhat").textContent = st.what;
-        $("#appBehind").innerHTML = st.behind.map((b) => `<p>${b}</p>`).join("");
-        swap.classList.remove("out");
-        showShot(st.shots[0]);
-        await wait(st.shots.length > 1 ? 3200 : 7500);
-        if (st.shots[1]) { showShot(st.shots[1]); await wait(4200); }
+  { id: "s-built", film: "pip", async run(s) {
+      const idle = $("#markusIdle");
+      idle.play().catch(() => {});
+      await wait(450);                                  // the film is still moving into its corner
+      await stagger(s.querySelectorAll(".r"), 170);
+      const seg = [...$("#seg").children], txt = $("#levelText");
+      for (let k = 0; ; k = (k + 1) % 3) {
+        txt.classList.add("out"); await wait(300);
+        seg.forEach((el, j) => el.classList.toggle("on", j === k));
+        txt.textContent = LEVELS[k]; txt.classList.remove("out");
+        await wait(2800);
       }
-      await wait(1200);
     } },
 
-  { id: "tech", async run(s) {
-      // one fact per station, all from the code / pipeline README
-      const facts = [
-        "Silence and noise are filtered out first, so it never invents words you didn't say.",
-        "One live session per exam. Hidden facts only come out when you earn his trust.",
-        "The voice streams while it's generated: first sound in 0.3 to 0.6 seconds.",
-        "His voice waits for the first video frame, so lips and sound stay within 40 ms.",
-      ];
-      const branchFact = "Calibrated to your resting face, and the image never leaves your laptop.";
-      const st = [...s.querySelectorAll(".st")], fill = s.querySelector(".fill"), fact = $("#fact"), ft = $("#factText");
-      st.forEach((x) => x.classList.remove("on")); fill.style.width = 0; fact.classList.remove("in");
-      const say = async (t) => { fact.classList.remove("in"); await wait(350); ft.textContent = t; fact.classList.add("in"); };
-      await stagger(s.querySelectorAll(".eyebrow, .title"), 350);
-      s.querySelector(".rail").classList.add("in");
-      await wait(900);
+  { id: "s-material", film: "pip", async run(s) {
+      s.querySelectorAll(".barrow i").forEach((i) => (i.style.width = 0));
+      await stagger(s.querySelectorAll(".r"), 170);
+      $("#stack").classList.add("in");
+      countUp($("#pages"), 229, 1800);
+      await wait(700);
+      const total = 229;
+      s.querySelectorAll(".barrow i").forEach((i) => (i.style.width = (i.dataset.w / total) * 100 + "%"));
+    } },
+
+  { id: "s-tech", film: "pip", async run(s) {
+      const st = [...s.querySelectorAll(".st")], fill = s.querySelector(".fill");
+      st.forEach((x) => x.classList.remove("on")); fill.style.width = 0;
+      await stagger(s.querySelectorAll(".eyebrow, .title, .rail"), 200);
+      await wait(400);
       for (const [i, x] of st.entries()) {
         x.classList.add("on");
-        fill.style.width = (i / (st.length - 1)) * 75 + "%";
-        await say(facts[i]);
-        await wait(3000);
+        fill.style.width = `calc(${(i / Math.max(1, st.length - 1)) * 100}% * (1 - 1 / var(--n)))`;
+        await wait(650);
       }
-      s.querySelector(".branch").classList.add("in");
-      await say(branchFact);
-      await wait(3200);
-      s.querySelector(".built").classList.add("in");
-      await wait(3500);
+      await stagger(s.querySelectorAll(".decision"), 260);
     } },
 
-  { id: "data", async run(s) {
-      const stats = [
-        { n: 229, suf: "",   p: "pages of clinical case material", note: "Düsseldorf cases, GERD and DVT protocols" },
-        { n: 22,  suf: "",   p: "history topics scripted per patient", note: "symptoms, red flags, meds, family, social" },
-        { n: 7,   suf: "",   p: "facial expressions per patient", note: "from one photo, FLUX.2 + Ditto" },
-        { n: 440, suf: "k+", p: "labelled faces behind the model that reads the student", note: "AffectNet, EfficientNet-B0" },
-      ];
-      $("#stats").innerHTML = stats.map((x) => `<div class="stat r"><div class="big"><span>0</span><small>${x.suf}</small></div><p>${x.p}</p><span class="note">${x.note}</span></div>`).join("");
-      await stagger(s.querySelectorAll(".head .r"), 350);
-      for (const [i, el] of [...s.querySelectorAll(".stat")].entries()) {
-        el.classList.add("in"); countUp(el.querySelector("span"), stats[i].n, 1600); await wait(450);
-      }
-      await wait(4200);
+  { id: "s-vision", film: "pip", async run(s) {
+      await stagger(s.querySelectorAll(".r"), 170);
+      crowd($("#crowd"));
     } },
 
-  { id: "speed", async run(s) {
-      s.querySelectorAll(".lane").forEach((l) => (l.style.width = 0));
-      await stagger(s.querySelectorAll(".speed > div:first-child .r"), 300);
-      countUp($("#speedNum"), 1.8, 1400, (v) => v.toFixed(1));
+  { id: "s-feedback", film: "pip", async run(s) {
+      $("#bars").innerHTML = REPORT.parts.map(([label, v]) =>
+        `<div class="bar ${v < 60 ? "mid" : ""}"><span>${label}</span><em>${v}</em><div class="track"><i data-v="${v}"></i></div></div>`).join("");
+      $("#tips").innerHTML = `<div class="lab">Next time</div>` + REPORT.tips.map((t, i) =>
+        `<div class="tip r"><span class="n">${i + 1}</span><span>${t}</span></div>`).join("");
+      $("#scoreRing").style.strokeDashoffset = 176; $("#scoreNum").textContent = "0";
+      const nodes = [...s.querySelectorAll(".node")], arrows = [...s.querySelectorAll(".arrow")];
+      nodes.forEach((n) => n.classList.remove("on")); arrows.forEach((a) => a.classList.remove("in"));
+      await stagger(s.querySelectorAll(":scope .fb > div > .r, .report"), 170);
+      $("#scoreRing").style.strokeDashoffset = 176 * (1 - REPORT.score / 100);
+      countUp($("#scoreNum"), REPORT.score, 1600);
+      s.querySelectorAll(".track i").forEach((i) => (i.style.width = i.dataset.v + "%"));
+      await wait(500);
+      await stagger(s.querySelectorAll(".tip"), 260);
+      for (const [i, n] of nodes.entries()) {
+        n.classList.add("on"); await wait(700);
+        if (arrows[i]) { arrows[i].classList.add("in"); await wait(500); }
+      }
+      film.classList.add("beckon");                    // the failed scene in the corner: time to try again
+    } },
+
+  { id: "s-retry", film: "full", async run() {
+      v2.classList.remove("show"); v2.pause(); v2.currentTime = 0;
+      lastFrame(v1);
+      await wait(1500);                                 // let it grow back to full screen
+      film.classList.add("retry-ready");
+    },
+    next() { if (!v2.classList.contains("show")) retry(); else goTo(current + 1); } },
+
+  { id: "s-demo", film: "hidden", async run() {
+      demo.classList.add("on");
       await wait(900);
-      await stagger(s.querySelectorAll(".mini .r"), 350);
-      s.querySelector(".track").classList.add("in");
-      for (const l of s.querySelectorAll(".lane")) { await wait(500); l.style.width = l.dataset.w + "%"; }
-      await wait(4300);
+      v2.pause();
+      try { frame.focus(); frame.contentWindow.focus(); } catch {}   // so "hold Space to talk" works right away
     } },
 
-  { id: "feedback", async run(s) {
-      const checks = [
-        { ok: true,  t: "Character and location of the pain" },
-        { ok: true,  t: "Red flags: radiation to arm or jaw" },
-        { ok: true,  t: "Medication and smoking" },
-        { ok: false, t: "Family history", sub: "Missed: his twin brother's heart attack, the real reason he is scared" },
-        { ok: false, t: "Asked what worries him", sub: "He played it down twice and nobody followed up" },
-      ];
-      $("#checks").innerHTML = checks.map((c) => `<div class="check r ${c.ok ? "ok" : "miss"}"><span class="ic">${c.ok ? "✓" : "!"}</span><div>${c.t}${c.sub ? `<small>${c.sub}</small>` : ""}</div></div>`).join("");
-      const eye = $("#eye"), expr = $("#expr"), trust = $("#trust"), trustTxt = $("#trustTxt");
-      eye.textContent = "steady"; eye.className = "pill"; expr.textContent = "calm"; expr.className = "pill"; trust.style.width = "18%"; trustTxt.textContent = "guarded";
-      $("#ring").style.strokeDashoffset = 176; $("#scoreNum").textContent = "0";
-      await stagger(s.querySelectorAll(":scope .wrap > .r"), 300);
-      await stagger(s.querySelectorAll(".panel"), 300);
-      await wait(700);  trust.style.width = "42%"; trustTxt.textContent = "opening up";
-      await wait(1100); eye.textContent = "looking away"; eye.className = "pill warn";
-      await wait(900);  expr.textContent = "frustrated"; expr.className = "pill warn"; trust.style.width = "30%"; trustTxt.textContent = "closing off";
-      await wait(1100); eye.textContent = "steady"; eye.className = "pill"; expr.textContent = "smiling"; expr.className = "pill"; trust.style.width = "74%"; trustTxt.textContent = "trusts you";
-      await stagger(s.querySelectorAll(".check"), 380);
-      const score = 68;
-      $("#ring").style.strokeDashoffset = 176 * (1 - score / 100);
-      countUp($("#scoreNum"), score, 1600);
-      await wait(4200);
-    } },
-
-  { id: "doctors", async run(s) {
-      const d = CONFIG.doctors;
-      $("#docCount").innerHTML = ph(d.count);
-      $("#docLabel").innerHTML = ph(d.label);
-      $("#quotes").innerHTML = d.quotes.map((q) => `<blockquote class="r">“${ph(q.text)}”<cite>${ph(q.who)}</cite></blockquote>`).join("");
-      await stagger(s.querySelectorAll(".r"), 450);
-      await wait(5200);
-    } },
-
-  { id: "end", async run(s) {
-      const w = $("#wordmark2"); letters(w, "Solivea");
-      await wait(300); w.classList.add("in");
-      await wait(900); s.querySelector(".rule").classList.add("in");
-      await wait(500); reveal(s);
-      await new Promise(() => {});   // hold on the last frame
+  { id: "s-end", film: "hidden", async run(s) {
+      const w = $("#wordmark"); letters(w, "Avelios", false);
+      await wait(400); w.classList.add("in");
+      await wait(2200);
+      await anagram(w, "Avelios", "Solivea");
+      await wait(300); s.querySelector(".rule").classList.add("in");
+      await wait(500); s.querySelectorAll(".r").forEach((el) => el.classList.add("in"));
     } },
 ];
 
+// ---------- build the tech slide from TECH ----------
+function buildTech() {
+  $("#techTitle").innerHTML = TECH.title;
+  const rail = $("#rail");
+  rail.style.setProperty("--n", Math.max(1, TECH.stations.length));
+  rail.innerHTML = `<div class="line"></div><div class="fill"></div>` + TECH.stations.map((x) =>
+    `<div class="st"><div class="verb">${x.verb}</div><i class="dot"></i><b>${x.name}</b><span>${x.where}</span>${x.stat ? `<em>${x.stat}</em>` : ""}</div>`).join("");
+  $("#decisions").innerHTML = TECH.decisions.map((d) =>
+    `<div class="decision card r"><b>${d.title}</b><p>${d.text}</p></div>`).join("");
+}
+buildTech();
+
 // ---------- player ----------
 function resetScene(s) {
-  s.classList.remove("on");
+  s.classList.remove("on", "instant");
   s.querySelectorAll(".in").forEach((el) => el.classList.remove("in"));
-  s.querySelectorAll("video").forEach((v) => { if (v !== vid) { v.pause(); v.classList.remove("show"); } });
 }
 async function goTo(i) {
   i = Math.max(0, Math.min(SCENES.length - 1, i));
+  const prev = SCENES[current], sc = SCENES[i], el = document.getElementById(sc.id);
   runId++; current = i;
-  document.querySelectorAll(".scene").forEach(resetScene);
-  if (i !== 0) vid.pause();
-  if (i > 0) $("#glow").classList.add("on");
-  const sc = SCENES[i], el = document.getElementById(sc.id);
+  const id = runId;
+  document.querySelectorAll(".scene").forEach((s) => { if (s !== el) resetScene(s); });
+  // coming out of the full-screen film, the slide is already there underneath: the film just moves away
+  const instant = !!prev && prev.film === "full" && sc.film === "pip";
+  el.classList.toggle("instant", instant);
+  if (instant) el.querySelectorAll(".r").forEach((r) => r.classList.add("in"));
   el.classList.add("on");
-  $("#progress").style.width = (i / (SCENES.length - 1)) * 100 + "%";
-  try { await sc.run(el); } catch (e) { if (e === ABORT) return; console.error(e); }
-  if (i < SCENES.length - 1 && !new URLSearchParams(location.search).has("hold")) goTo(i + 1);   // ?hold = stay on one scene
+  film.classList.remove("beckon");
+  if (sc.film === "pip") { v2.classList.remove("show"); v2.pause(); lastFrame(v1); }
+  if (sc.id !== "s-intro") v1.pause();
+  filmState(sc.film);
+  if (sc.id !== "s-demo") { demo.classList.remove("on"); if (document.activeElement === frame) frame.blur(); }
+  if (sc.id !== "s-built") $("#markusIdle").pause();
+  try {
+    const r = await sc.run(el);
+    if (r === NEXT && id === runId) goTo(i + 1);
+  } catch (e) { if (e !== ABORT) console.error(e); }
 }
-function setPaused(p) {
-  paused = p; document.body.classList.toggle("paused", p);
-  document.getAnimations().forEach((a) => (p ? a.pause() : a.play()));
-  document.querySelectorAll("video").forEach((v) => { if (v.closest(".scene.on")) p ? v.pause() : v.play().catch(() => {}); });
-}
+function next() { const sc = SCENES[current]; sc.next ? sc.next() : goTo(current + 1); }
 function start() {
-  if (started) return; started = true;
-  document.body.classList.add("running");
+  if (started) return;
+  started = true;
   $("#start").classList.remove("on");
-  const from = parseInt(new URLSearchParams(location.search).get("from") || "1", 10);
-  goTo(from - 1);
+  loadDemo();
+  goTo(Math.max(1, parseInt(params.get("from") || "1", 10)) - 1);
 }
+
+$("#markusImg").src = CONFIG.face;
+{ const m = $("#markusIdle"); m.oncanplay = () => m.classList.add("show"); m.src = CONFIG.idle; }
+
 $("#start").addEventListener("click", () => { document.documentElement.requestFullscreen?.().catch(() => {}); start(); });
 addEventListener("keydown", (e) => {
   if (e.key === "f" || e.key === "F") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); return; }
   if (!started) { if (e.key === " " || e.key === "Enter") { e.preventDefault(); start(); } return; }
-  if (e.key === " ") { e.preventDefault(); setPaused(!paused); }
-  else if (e.key === "ArrowRight" || e.key === "PageDown") { setPaused(false); goTo(current + 1); }
-  else if (e.key === "ArrowLeft" || e.key === "PageUp") { setPaused(false); goTo(current - 1); }
-  else if (e.key === "r" || e.key === "R") { setPaused(false); goTo(0); }
+  if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
+  else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); goTo(current - 1); }
+  else if (e.key === "r" || e.key === "R") goTo(0);
 });
-if (new URLSearchParams(location.search).has("still")) document.head.insertAdjacentHTML("beforeend", "<style>*,*::before,*::after{transition:none!important}</style>");
-if (new URLSearchParams(location.search).has("autostart")) start();   // for rehearsal / screenshots
-// preload the patient's portrait
-{ const l = document.createElement("link"); l.rel = "preload"; l.as = "image"; l.href = CONFIG.face; document.head.appendChild(l); }
+// hide the cursor when it rests, except in the demo
+{
+  let t;
+  addEventListener("mousemove", () => {
+    document.body.classList.remove("idle"); clearTimeout(t);
+    t = setTimeout(() => { if (SCENES[current]?.id !== "s-demo") document.body.classList.add("idle"); }, 2000);
+  });
+}
+if (params.has("autostart")) start();
 </script>
 </body>
 </html>

@@ -9,6 +9,7 @@ HackaTUM 2026, Avelios challenge **VIP – Virtual Interview Patient**: a virtua
 | `frontend/` | web app (React + Vite): home, history, stats | `cd frontend && npm install && npm run dev` → http://localhost:5173 |
 | `backend/` | app API (FastAPI): `/api/health`, `/api/history`, `/api/stats` (mock data for now) | `cd backend && uv run uvicorn main:app --port 8000` |
 | `pipeline/` | patient media layer: photo → avatar, emotional voice + live lip-synced face, student webcam emotion | see [pipeline/README.md](pipeline/README.md); media server on port 8100 |
+| `presentation/` | pitch deck (`intro.html`): filmed intro, pitch, Retry, the live demo embedded and signed in, the name reveal | `python3 presentation/serve.py` → http://127.0.0.1:8200 (needs `DEMO_PASSWORD` in `.env`) |
 | `Avelios_Presentation.pdf` | challenge brief | |
 | `Düsseldorf Fälle.docx (1).pdf`, `GERD Paktin Protokoll.pdf`, `TVT- 2026 PAKTIN..pdf` | case material | |
 | `Boltzmannstraße 3.txt` | team meeting transcript (German) | |
@@ -51,6 +52,7 @@ MISTRAL_API_KEY=...
 DITTO_URL=wss://...trycloudflare.com/?token=...   # from the box owner; omit = no live face
 SIMLI_API_KEY=...      # optional, unused (no face builds left on the free plan)
 OPENAI_API_KEY=...     # optional, unused by the pipeline
+DEMO_PASSWORD=...      # pitch deck: the hosted site's gate password, so the embedded demo signs in
 ```
 
 Never commit `.env`. Keep `DITTO_URL` (it contains the renderer token) and share tokens out of public channels.
