@@ -125,7 +125,7 @@ def transcript_text(turns: list[dict]) -> str:
 
 async def judge(result: dict, spec: dict, case: dict) -> list[dict]:
     facts = json.dumps({k: case[k] for k in ("identity", "facts")}, ensure_ascii=False, indent=1)
-    rules = persona.DIFFICULTY.get(result["level"], "") + "\n" + "\n".join(
+    rules = persona._difficulty(result["level"], case["style"]) + "\n" + "\n".join(
         f"- {r.get(result['level']) or r['medium']}" for r in case["disclosure"].values())
     prompt = (f"{spec['judge']}\n\nDIFFICULTY: {result['level']}\n{rules}\n\nFACTS\n{facts}\n\nCONVERSATION\n{transcript_text(result['turns'])}\n")
     proc = await asyncio.create_subprocess_exec(

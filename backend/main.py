@@ -16,6 +16,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+import cases_api
 import grader
 import llm
 import patient
@@ -27,6 +28,8 @@ import stt
 app = FastAPI(title="Solivea API")
 # Hosted site: recordings go to the Mac's GPU Whisper when its worker is connected (remote_stt.py).
 app.include_router(remote_stt.router)
+# Case creator: draft a new patient with Opus, review, save, photo -> avatar (cases_api.py).
+app.include_router(cases_api.router)
 
 # Load Whisper in the background at startup so the first question isn't slow.
 threading.Thread(target=stt.warm_up, daemon=True).start()
@@ -116,6 +119,8 @@ class SessionIn(BaseModel):
     difficulty: Literal["easy", "medium", "hard"] = "medium"
     camera: bool = False
     device: str | None = Field(default=None, max_length=64)  # random id from the browser; no accounts
+    case_id: str = Field(default=persona.DEFAULT_CASE, max_length=64)  # built-in or made with the case creator
+    mood: str | None = Field(default=None, max_length=20)  # practice only: the patient's starting emotion
 
 
 class TurnIn(BaseModel):
@@ -130,8 +135,16 @@ async def create_session(body: SessionIn):
     if len(LIVE) >= MAX_LIVE:
         raise HTTPException(503, "All exam rooms are busy. Please try again in a few minutes.")
     sid = uuid.uuid4().hex
-    case = persona.load_case()
-    patient_llm = llm.PatientLLM(persona.system_prompt(case, body.difficulty))
+    try:
+        case = persona.load_case(body.case_id)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(404, f"Unknown case {body.case_id!r}")
+    builtin = persona.case_path(body.case_id).parent == persona.CASES
+    # A generated case can contain wrong medicine: exams use only reviewed or self-tested cases.
+    if body.mode == "exam" and not cases_api.selftest_ok(case, builtin):
+        raise HTTPException(403, "This case has not passed its self-test yet, so it can be used in Practice only.")
+    mood = body.mood if body.mode == "practice" and body.mood in persona.MOODS else None
+    patient_llm = llm.PatientLLM(persona.system_prompt(case, body.difficulty, mood))
     exam_grader = grader.Grader(case)
     # Both CLIs boot while the student reads the door note.
     await asyncio.gather(patient_llm.start(), exam_grader.start())
@@ -146,6 +159,9 @@ async def create_session(body: SessionIn):
         "difficulty": body.difficulty,
         "camera": body.camera,
         "door_note": case["door_note"],
+        "title": case["title"],
+        "avatar": case.get("avatar"),
+        "reveal": re.compile(case["reveal_pattern"], re.I | re.S) if case.get("reveal_pattern") else None,
         "duration_sec": EXAM_SECONDS if body.mode == "exam" else None,
         "started_at": datetime.now().isoformat(),
         "turns": [],
@@ -153,7 +169,7 @@ async def create_session(body: SessionIn):
         "last_active": time.monotonic(),
     }
     s = LIVE[sid]
-    return {k: s[k] for k in ("id", "mode", "difficulty", "door_note", "duration_sec")}
+    return {k: s[k] for k in ("id", "mode", "difficulty", "door_note", "duration_sec", "title", "avatar")}
 
 
 # States from pipeline/web/src/lib/studentEmotion.ts (trained classifier). "calm" adds nothing.
@@ -164,7 +180,6 @@ STUDENT_NOTES = {
     "surprised": "Doctor looks surprised",
     "frustrated": "Doctor looks irritated",
 }
-HIDDEN_FACT = re.compile(r"(twin|brother).{0,60}heart attack|heart attack.{0,60}(twin|brother)", re.I | re.S)
 
 
 def face_note(student: dict | None) -> str:
@@ -224,7 +239,7 @@ async def turn(sid: str, body: TurnIn):
         ms, source, pose = None, "scripted", None
     s["turns"].append({"you": body.text, "patient": text, "emotion": emotion, "pose": pose, "student": body.student})
     s["grader"].add(len(s["turns"]), body.text, text, emotion)  # tags this exchange in the background
-    s["hidden_fact_found"] |= bool(HIDDEN_FACT.search(text))
+    s["hidden_fact_found"] |= bool(s["reveal"] and s["reveal"].search(text))
     return {"reply": text, "emotion": emotion, "pose": pose, "llm_ms": ms, "source": source}
 
 

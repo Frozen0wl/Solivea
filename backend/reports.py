@@ -148,7 +148,10 @@ def build(session: dict, tags: dict[int, dict], duration_sec: int) -> dict:
                           "weight": weights["communication"], "label": "Communication"},
     }
     raw_score = round(sum(p["score"] * p["weight"] for p in parts.values()))
-    hidden_found = any(i["id"] == "brother_heart" and i["status"] != "missed" for i in checklist)
+    # The case's key hidden fact (marked "key" in its rubric; else its first hidden item).
+    hidden = [i for i in case["rubric"]["items"] if i.get("hidden")]
+    key = next((i["id"] for i in hidden if i.get("key")), hidden[0]["id"] if hidden else None)
+    hidden_found = any(i["id"] == key and i["status"] != "missed" for i in checklist)
     return {
         "id": session["id"], "case_id": case["id"], "title": case["title"], "door_note": case["door_note"],
         "diagnosis": case["diagnosis"], "mode": session["mode"], "difficulty": session["difficulty"],
