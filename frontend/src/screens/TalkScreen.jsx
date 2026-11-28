@@ -16,6 +16,8 @@ import { StudentEmotion } from '@pipeline/studentEmotion'
 import { PatientView, usePatientMedia } from '../components/Patient.jsx'
 import { recordUtterance, releaseMic, transcribe, warmMic } from '../lib/recorder.js'
 
+const PATIENT_AVATAR = 'markus'
+
 const STATUS_TEXT = {
   connecting: 'Patient is coming in…',
   idle: 'Your turn',
@@ -103,7 +105,8 @@ function SelfView({ onReading, onError }) {
 }
 
 export default function TalkScreen({ config, onEnd }) {
-  const media = usePatientMedia('mark')
+  // Avatar on the media server (pipeline/assets/faces/<id>). Markus = the Reckmann case.
+  const media = usePatientMedia(PATIENT_AVATAR)
   const { say, stop: stopVoice, unlock } = media
   const [session, setSession] = useState(null)
   const [state, setState] = useState('connecting')
