@@ -34,9 +34,9 @@ function relativeDay(iso) {
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '')
 
-function ModeCard({ variant, icon: Icon, title, text, chips, cta }) {
+function ModeCard({ variant, icon: Icon, title, text, chips, cta, onClick }) {
   return (
-    <button className={`mode-card mode-${variant}`} type="button">
+    <button className={`mode-card mode-${variant}`} type="button" onClick={onClick}>
       <div className="mode-icon">
         <Icon size={28} strokeWidth={1.8} />
       </div>
@@ -176,7 +176,7 @@ function StatsPanel({ stats }) {
   )
 }
 
-export default function App() {
+export default function Home({ onPractice, onExam }) {
   const [sessions, setSessions] = useState(null)
   const [stats, setStats] = useState(null)
 
@@ -221,6 +221,7 @@ export default function App() {
             { icon: Clock, label: 'No time limit' },
           ]}
           cta="Start practice"
+          onClick={onPractice}
         />
         <ModeCard
           variant="exam"
@@ -232,6 +233,7 @@ export default function App() {
             { icon: Shuffle, label: 'Random patient' },
           ]}
           cta="Start exam"
+          onClick={onExam}
         />
       </div>
 

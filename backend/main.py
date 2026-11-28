@@ -4,9 +4,14 @@ History and statistics are mock data for now; they will come from stored
 session results once the talk and results screens exist.
 """
 
+import uuid
 from datetime import datetime, timedelta
+from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+import patient
 
 app = FastAPI(title="Solivea API")
 
@@ -93,3 +98,56 @@ def stats():
         "score_trend": [s["score"] for s in chronological],
         "most_missed": ["Medication", "Family history", "Alcohol & smoking"],
     }
+
+
+# --- Live sessions -----------------------------------------------------------
+
+EXAM_SECONDS = 18 * 60
+LIVE: dict[str, dict] = {}
+
+
+class SessionIn(BaseModel):
+    mode: Literal["exam", "practice"] = "exam"
+    difficulty: Literal["easy", "medium", "hard"] = "medium"
+    camera: bool = False
+
+
+class TurnIn(BaseModel):
+    text: str
+
+
+@app.post("/api/sessions")
+def create_session(body: SessionIn):
+    sid = uuid.uuid4().hex[:8]
+    LIVE[sid] = {
+        "id": sid,
+        "mode": body.mode,
+        "difficulty": body.difficulty,
+        "camera": body.camera,
+        "door_note": "Man, 47, chest pain since last night",
+        "duration_sec": EXAM_SECONDS if body.mode == "exam" else None,
+        "started_at": datetime.now().isoformat(),
+        "turns": [],
+        "hidden_fact_found": False,
+    }
+    s = LIVE[sid]
+    return {k: s[k] for k in ("id", "mode", "difficulty", "door_note", "duration_sec")}
+
+
+@app.post("/api/sessions/{sid}/turn")
+def turn(sid: str, body: TurnIn):
+    s = LIVE.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown session")
+    text, revealed = patient.reply(body.text, s["difficulty"])
+    s["turns"].append({"you": body.text, "patient": text})
+    s["hidden_fact_found"] |= revealed
+    return {"reply": text}
+
+
+@app.post("/api/sessions/{sid}/end")
+def end_session(sid: str):
+    s = LIVE.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown session")
+    return {"questions": len(s["turns"]), "hidden_fact_found": s["hidden_fact_found"]}
