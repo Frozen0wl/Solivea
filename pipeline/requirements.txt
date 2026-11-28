@@ -1,0 +1,10 @@
+# laptop side (media server, tools); GPU boxes use ops/setup_*_box.sh
+fastapi
+uvicorn[standard]
+httpx
+websockets
+numpy
+soxr
+python-dotenv
+opencv-python-headless
+mediapipe

@@ -1,0 +1,6 @@
+.venv/
+web/node_modules/
+web/dist/
+# MediaPipe wasm runtime: copied from node_modules by `npm install` (postinstall)
+web/public/mediapipe/*.wasm
+web/public/mediapipe/vision_wasm_*.js

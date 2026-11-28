@@ -1,0 +1,281 @@
+/**
+ * Browser side of the patient media server (pipeline/server/app.py).
+ *
+ * Audio and video arrive separately over one WebSocket. Audio is never blocked on video:
+ * a turn's audio starts as soon as frame 0 arrives, or after VIDEO_WAIT_MS, whichever is first.
+ * Frame i is shown at turn-audio time i * 40 ms, so late frames are skipped, never shown out of sync.
+ */
+
+export type Segment = { text: string; emotion?: string }
+
+export type TurnMetrics = {
+  tts_first_audio_ms?: number
+  first_frame_ms?: number
+  frames?: number
+  audio_s?: number
+  /** measured in the browser: speak() -> sound actually starts */
+  playout_ms?: number
+  /** true if audio started before any video frame (renderer slow or down) */
+  audio_only_start?: boolean
+}
+
+export type PatientEvents = {
+  status: (s: { connected: boolean; video: boolean }) => void
+  turnStart: (t: { turn: number; emotion: string; faceUrl: string; idleUrl: string | null; video: boolean }) => void
+  speaking: (speaking: boolean) => void
+  turnEnd: (t: { turn: number; interrupted: boolean; metrics: TurnMetrics }) => void
+  error: (msg: string) => void
+}
+
+const AUDIO = 1
+const FRAME = 2
+const SAMPLE_RATE = 24000
+const FPS = 25
+const VIDEO_WAIT_MS = 700
+
+type Turn = {
+  turn: number
+  video: boolean
+  sentAt: number
+  pending: Float32Array[]
+  started: boolean
+  playStart: number // AudioContext time of turn-audio t=0
+  nextTime: number // where the next audio chunk goes (AudioContext time)
+  audioEnd: number
+  frames: Map<number, ImageBitmap>
+  shown: number
+  ended: boolean
+  metrics: TurnMetrics
+  waitTimer?: number
+}
+
+export class PatientClient {
+  private ws?: WebSocket
+  private ctx?: AudioContext
+  private turnSeq = 0
+  private cur?: Turn
+  private sources = new Set<AudioBufferSourceNode>()
+  private handlers: Partial<PatientEvents> = {}
+  private raf = 0
+  private canvas?: HTMLCanvasElement
+  private speaking = false
+  private closed = false
+  video = false
+  connected = false
+
+  private url: string
+
+  constructor(url: string) {
+    this.url = url
+  }
+
+  on<K extends keyof PatientEvents>(k: K, fn: PatientEvents[K]) {
+    this.handlers[k] = fn
+    return this
+  }
+
+  attachCanvas(c: HTMLCanvasElement | null) {
+    this.canvas = c ?? undefined
+  }
+
+  connect() {
+    this.closed = false
+    const ws = new WebSocket(this.url)
+    ws.binaryType = 'arraybuffer'
+    ws.onopen = () => {
+      this.connected = true
+      this.emitStatus()
+    }
+    ws.onclose = () => {
+      this.connected = false
+      this.emitStatus()
+      if (!this.closed) setTimeout(() => this.connect(), 1500)
+    }
+    ws.onmessage = (ev) => (typeof ev.data === 'string' ? this.onJson(JSON.parse(ev.data)) : this.onBinary(ev.data))
+    this.ws = ws
+    this.loop()
+  }
+
+  close() {
+    this.closed = true
+    cancelAnimationFrame(this.raf)
+    this.ws?.close()
+    this.ctx?.close()
+  }
+
+  /** Must be called from a user gesture once (browser autoplay policy). */
+  async unlockAudio() {
+    if (!this.ctx) this.ctx = new AudioContext({ sampleRate: SAMPLE_RATE })
+    if (this.ctx.state !== 'running') await this.ctx.resume()
+  }
+
+  /**
+   * Make the patient speak. Call several times with the same `turn` and final=false to stream
+   * sentences from an LLM; the face/emotion of a turn is fixed by its first segment.
+   */
+  speak(segments: Segment[], opts: { turn?: number; final?: boolean } = {}) {
+    const turn = opts.turn ?? ++this.turnSeq
+    this.turnSeq = Math.max(this.turnSeq, turn)
+    if (!this.cur || this.cur.turn !== turn) this.resetTurn(turn)
+    this.send({ type: 'speak', turn, segments, final: opts.final ?? true })
+    return turn
+  }
+
+  interrupt() {
+    this.send({ type: 'interrupt' })
+    this.stopAudio()
+    if (this.cur) this.cur.ended = true
+    this.setSpeaking(false)
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  private send(m: unknown) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m))
+    else this.handlers.error?.('patient server not connected')
+  }
+
+  private emitStatus() {
+    this.handlers.status?.({ connected: this.connected, video: this.video })
+  }
+
+  private resetTurn(turn: number) {
+    this.stopAudio()
+    if (this.cur?.waitTimer) clearTimeout(this.cur.waitTimer)
+    this.cur?.frames.forEach((b) => b.close())
+    // transparent canvas -> the still emotion image underneath shows until this turn's first frame
+    this.canvas?.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    this.cur = {
+      turn, video: false, sentAt: performance.now(), pending: [], started: false,
+      playStart: 0, nextTime: 0, audioEnd: 0, frames: new Map(), shown: -1, ended: false, metrics: {},
+    }
+  }
+
+  private onJson(m: any) {
+    switch (m.type) {
+      case 'status':
+        this.video = !!m.video
+        if (!this.video && this.cur) {
+          this.cur.video = false
+          this.cur.frames.forEach((bmp) => bmp.close())
+          this.cur.frames.clear()
+          this.canvas?.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height)
+          if (!this.cur.started && this.cur.pending.length) this.startPlayback(this.cur)
+        }
+        this.emitStatus()
+        break
+      case 'turn_start': {
+        if (!this.cur || this.cur.turn !== m.turn) this.resetTurn(m.turn)
+        this.cur!.video = !!m.video
+        this.handlers.turnStart?.({ turn: m.turn, emotion: m.emotion, faceUrl: m.face_url, idleUrl: m.idle_url ?? null, video: m.video })
+        break
+      }
+      case 'turn_end': {
+        const t = this.cur
+        if (t && t.turn === m.turn) {
+          if (!t.started && t.pending.length) this.startPlayback(t) // very short turn
+          t.ended = true
+          Object.assign(t.metrics, m.metrics)
+          if (m.interrupted) this.stopAudio()
+          this.handlers.turnEnd?.({ turn: m.turn, interrupted: m.interrupted, metrics: t.metrics })
+        }
+        break
+      }
+      case 'error':
+        this.handlers.error?.(m.msg)
+        break
+    }
+  }
+
+  private onBinary(buf: ArrayBuffer) {
+    const t = this.cur
+    if (!t || t.ended) return
+    const kind = new Uint8Array(buf, 0, 1)[0]
+    if (kind === AUDIO) {
+      const pcm = new Float32Array(buf.slice(1))
+      if (t.started) this.schedule(t, pcm)
+      else {
+        t.pending.push(pcm)
+        if (!t.video) this.startPlayback(t)
+        else if (!t.waitTimer) t.waitTimer = window.setTimeout(() => this.startPlayback(t), VIDEO_WAIT_MS)
+      }
+    } else if (kind === FRAME) {
+      const dv = new DataView(buf, 1, 8)
+      const turn = dv.getUint32(0, true)
+      const idx = dv.getUint32(4, true)
+      if (turn !== t.turn) return
+      createImageBitmap(new Blob([buf.slice(9)], { type: 'image/jpeg' })).then((bmp) => {
+        if (this.cur !== t) return bmp.close()
+        t.frames.set(idx, bmp)
+        if (idx === 0 && !t.started && t.pending.length) this.startPlayback(t)
+      })
+    }
+  }
+
+  private startPlayback(t: Turn) {
+    if (t.started || !this.ctx) return
+    if (t.waitTimer) clearTimeout(t.waitTimer)
+    t.started = true
+    t.metrics.audio_only_start = t.video && !t.frames.has(0)
+    t.metrics.playout_ms = Math.round(performance.now() - t.sentAt)
+    t.playStart = t.nextTime = this.ctx.currentTime + 0.05
+    for (const p of t.pending) this.schedule(t, p)
+    t.pending = []
+    this.setSpeaking(true)
+  }
+
+  private schedule(t: Turn, pcm: Float32Array) {
+    const ctx = this.ctx!
+    if (t.nextTime < ctx.currentTime + 0.01) {
+      // underrun: TTS fell behind. Shift the whole timeline so video stays locked to audio.
+      const gap = ctx.currentTime + 0.02 - t.nextTime
+      t.nextTime += gap
+      t.playStart += gap
+    }
+    const b = ctx.createBuffer(1, pcm.length, SAMPLE_RATE)
+    b.copyToChannel(pcm as Float32Array<ArrayBuffer>, 0)
+    const src = ctx.createBufferSource()
+    src.buffer = b
+    src.connect(ctx.destination)
+    src.start(t.nextTime)
+    src.onended = () => this.sources.delete(src)
+    this.sources.add(src)
+    t.nextTime += b.duration
+    t.audioEnd = t.nextTime
+  }
+
+  private stopAudio() {
+    for (const s of this.sources) {
+      try { s.stop() } catch { /* already stopped */ }
+    }
+    this.sources.clear()
+  }
+
+  private setSpeaking(v: boolean) {
+    if (v === this.speaking) return
+    this.speaking = v
+    this.handlers.speaking?.(v)
+  }
+
+  private loop = () => {
+    this.raf = requestAnimationFrame(this.loop)
+    const t = this.cur
+    if (!t || !t.started || !this.ctx) return
+    const now = this.ctx.currentTime
+    if (t.ended && now >= t.audioEnd) {
+      this.setSpeaking(false)
+      return
+    }
+    const want = Math.floor((now - t.playStart) * FPS)
+    let best = -1
+    for (const k of t.frames.keys()) if (k <= want && k > best) best = k
+    if (best >= 0 && best !== t.shown && this.canvas) {
+      const bmp = t.frames.get(best)!
+      const c = this.canvas
+      if (c.width !== bmp.width) { c.width = bmp.width; c.height = bmp.height }
+      c.getContext('2d')!.drawImage(bmp, 0, 0)
+      t.shown = best
+      for (const [k, b] of t.frames) if (k < best) { b.close(); t.frames.delete(k) }
+    }
+  }
+}
