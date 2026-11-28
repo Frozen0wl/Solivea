@@ -116,6 +116,26 @@ body.running { cursor: none; }
 .facts strong { display: block; font-family: var(--serif); font-weight: 400; font-size: clamp(24px, 2.6vw, 40px); }
 .facts span { color: var(--muted); font-size: clamp(11px, .95vw, 14px); }
 
+/* ---------- app (real screenshots) ---------- */
+.app { display: grid; grid-template-columns: 1.55fr 1fr; gap: 4.5vw; align-items: center; width: min(1400px, 100%); }
+.browser { border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 50px 120px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .12); }
+.browser .bar { height: 30px; background: #e9edf2; display: flex; align-items: center; gap: 7px; padding: 0 12px; }
+.browser .bar i { width: 10px; height: 10px; border-radius: 50%; background: #cfd6de; }
+.browser .bar span { margin-left: 12px; font-size: 11px; color: #6b7684; font-family: var(--sans); }
+.shots { position: relative; aspect-ratio: 16 / 10; overflow: hidden; }
+.shots img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transform: scale(1.02); transition: opacity .9s var(--ease), transform 8s ease-out; }
+.shots img.show { opacity: 1; transform: scale(1); }
+.app-text .step { font-size: clamp(11px, 1vw, 14px); letter-spacing: .24em; text-transform: uppercase; color: var(--accent); }
+.app-text .step b { color: var(--muted); font-weight: 400; }
+.app-text h2 { font-family: var(--serif); font-weight: 400; font-size: clamp(34px, 4vw, 64px); line-height: 1.02; margin: 12px 0 16px; }
+.app-text .what { font-size: clamp(15px, 1.35vw, 20px); line-height: 1.4; }
+.app-text .behind { margin-top: 4.5vh; display: grid; gap: 14px; }
+.app-text .behind .lab { font-size: clamp(10px, .85vw, 12px); letter-spacing: .24em; text-transform: uppercase; color: var(--muted); }
+#appBehind { display: grid; gap: 12px; }
+.app-text .behind p { border-left: 2px solid var(--accent); padding-left: 14px; font-size: clamp(13px, 1.12vw, 17px); line-height: 1.4; color: var(--ink); }
+.app-text .swap { transition: opacity .45s var(--ease), transform .45s var(--ease); }
+.app-text .swap.out { opacity: 0; transform: translateY(8px); }
+
 /* ---------- tech ---------- */
 .rail { --n: 4; position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); margin-top: 9vh; }
 .rail .line, .rail .fill { position: absolute; top: calc(clamp(30px, 3.4vw, 54px) + 9px); left: 12.5%; height: 1px; }
@@ -265,6 +285,28 @@ body.paused #pausedHint { opacity: 1; }
       <div class="patient-card r">
         <b>Markus Reckmann, 47</b>
         <span>Police officer · burning chest pain since last night</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="scene" id="app">
+  <div class="app">
+    <div class="browser r">
+      <div class="bar"><i></i><i></i><i></i><span>Solivea</span></div>
+      <div class="shots">
+        <img src="ui/home.webp" data-k="home" alt="Solivea home screen">
+        <img src="ui/setup.webp" data-k="setup" alt="Exam setup with difficulty">
+        <img src="ui/talk.webp" data-k="talk" alt="Talk screen with Markus">
+        <img src="ui/end.webp" data-k="end" alt="Session summary">
+      </div>
+    </div>
+    <div class="app-text r">
+      <div class="swap" id="appSwap">
+        <div class="step" id="appStep"></div>
+        <h2 id="appTitle"></h2>
+        <p class="what" id="appWhat"></p>
+        <div class="behind"><div class="lab">Behind it</div><div id="appBehind"></div></div>
       </div>
     </div>
   </div>
@@ -498,6 +540,39 @@ const SCENES = [
       A.play().catch(() => {});
       await stagger(s.querySelectorAll(".r"), 300);
       await wait(6500);
+    } },
+
+  { id: "app", async run(s) {
+      // real screenshots of the running app (presentation/ui/), one technical challenge per part
+      const steps = [
+        { shots: ["home", "setup"], title: "Pick your patient.",
+          what: "Practice with hints, or an exam: an unknown patient behind the door, 18 minutes, three difficulties.",
+          behind: ["Every difficulty has the same facts. A hard patient never lies, he just makes you dig for them."] },
+        { shots: ["talk"], title: "Talk to him.",
+          what: "Hold Space and speak, like in a real consultation. He answers in his own voice, with his face, and you can take notes.",
+          behind: ["Whisper invents words when it hears silence, so audio is checked for real speech before it reaches the model.",
+                   "Starting the model cost about 4 s per question. One live session per exam brought replies down to under 2 s."] },
+        { shots: ["end"], title: "See what you missed.",
+          what: "Right after the conversation: time, questions asked, and whether you found the hidden fact.",
+          behind: ["Every reply is checked for the hidden fact, so we know whether you really got it out of him."] },
+      ];
+      const imgs = (k) => s.querySelector(`.shots img[data-k="${k}"]`);
+      const showShot = (k) => s.querySelectorAll(".shots img").forEach((im) => im.classList.toggle("show", im.dataset.k === k));
+      const swap = $("#appSwap");
+      showShot(null);
+      await stagger(s.querySelectorAll(":scope .app > .r"), 300);
+      for (const [i, st] of steps.entries()) {
+        swap.classList.add("out"); await wait(450);
+        $("#appStep").innerHTML = `The app <b>· ${i + 1} / ${steps.length}</b>`;
+        $("#appTitle").textContent = st.title;
+        $("#appWhat").textContent = st.what;
+        $("#appBehind").innerHTML = st.behind.map((b) => `<p>${b}</p>`).join("");
+        swap.classList.remove("out");
+        showShot(st.shots[0]);
+        await wait(st.shots.length > 1 ? 3200 : 7500);
+        if (st.shots[1]) { showShot(st.shots[1]); await wait(4200); }
+      }
+      await wait(1200);
     } },
 
   { id: "tech", async run(s) {
