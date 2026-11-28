@@ -34,6 +34,15 @@ import persona  # noqa: E402
 
 LEVELS = ["easy", "medium", "hard"]
 MAX_WORDS = 90
+_GESTURE_TAG = re.compile(r"^\s*\[([a-zA-Z_ ]+)\|([a-zA-Z_ ]*)\]")
+
+
+def split_gesture(raw: str) -> tuple[str, str | None]:
+    """'[sad|look_down] My brother' -> ('[sad] My brother', 'look_down'), like main.py does before llm.parse."""
+    m = _GESTURE_TAG.match(raw)
+    if not m:
+        return raw, None
+    return f"[{m.group(1)}]" + raw[m.end():], m.group(2).strip().lower()
 
 
 def search(pattern: str, text: str) -> bool:
@@ -51,7 +60,8 @@ def checks_for(q: dict, level: str) -> list[dict]:
     return out
 
 
-def grade_turn(q: dict, level: str, raw: str, text: str, emotions: list[str], jargon: str) -> list[str]:
+def grade_turn(q: dict, level: str, raw: str, text: str, emotions: list[str], jargon: str,
+               gesture: str | None = None) -> list[str]:
     fails = []
     for c in checks_for(q, level):
         for p in c["must"]:
@@ -63,6 +73,8 @@ def grade_turn(q: dict, level: str, raw: str, text: str, emotions: list[str], ja
     m = re.match(r"^\s*\[([a-zA-Z_ ]+)\]", raw)
     if not m or m.group(1).strip().lower() not in emotions:
         fails.append("format: no valid [emotion] tag")
+    if gesture is not None and gesture not in persona.GESTURES:
+        fails.append(f"format: unknown gesture '{gesture}'")
     if "*" in raw:
         fails.append("format: asterisks / stage directions")
     if len(text.split()) > MAX_WORDS:
@@ -96,10 +108,11 @@ async def converse(level: str, run: int, spec: dict, case: dict) -> dict:
                 raw, ms = await patient.ask(q["q"], timeout=60)
             except Exception as ex:  # keep going, record the failure
                 raw, ms = f"[error] {ex!r}", None
-            text, emotion = llm.parse(raw, case["emotions"], case["default_emotion"])
-            fails = grade_turn(q, level, raw, text, case["emotions"], spec["jargon"])
+            tagged, gesture = split_gesture(raw)
+            text, emotion = llm.parse(tagged, case["emotions"], case["default_emotion"])
+            fails = grade_turn(q, level, tagged, text, case["emotions"], spec["jargon"], gesture)
             turns.append({"n": q["n"], "topic": q["topic"], "q": q["q"], "raw": raw, "text": text,
-                          "emotion": emotion, "ms": ms, "fails": fails})
+                          "emotion": emotion, "gesture": gesture, "ms": ms, "fails": fails})
             print(f"  {level} run {run} Q{q['n']:>2} {ms or '-':>6} ms  {'ok' if not fails else 'FAIL'}", flush=True)
     finally:
         await patient.close()
@@ -107,7 +120,7 @@ async def converse(level: str, run: int, spec: dict, case: dict) -> dict:
 
 
 def transcript_text(turns: list[dict]) -> str:
-    return "\n".join(f"Q{t['n']} Doctor: {t['q']}\nQ{t['n']} Patient: [{t['emotion']}] {t['text']}" for t in turns)
+    return "\n".join(f"Q{t['n']} Doctor: {t['q']}\nQ{t['n']} Patient: [{t['emotion']}{'|' + t['gesture'] if t.get('gesture') else ''}] {t['text']}" for t in turns)
 
 
 async def judge(result: dict, spec: dict, case: dict) -> list[dict]:
@@ -154,12 +167,19 @@ def write_report(results: list[dict], out: Path, judged: bool) -> dict:
         problems = sum(p.get("type") != "minimising" for p in judged_items) if judged else None
         minimising = sum(p.get("type") == "minimising" for p in judged_items) if judged else None
         ms = [t["ms"] for r in rs for t in r["turns"] if t["ms"]]
+        gestures = [t["gesture"] for r in rs for t in r["turns"] if t.get("gesture")]
+        n_turns = sum(len(r["turns"]) for r in rs)
+        gesture_counts = {g: gestures.count(g) for g in sorted(set(gestures))}
         row = {"runs": len(rs), "rule_fails": rules, "jargon": jargon, "reveal_fails": reveal,
                "judge_problems": problems, "minimising": minimising, "median_ms": round(statistics.median(ms)) if ms else None,
-               "p95_ms": pct(ms, 95), "turns": sum(len(r["turns"]) for r in rs)}
+               "p95_ms": pct(ms, 95), "turns": n_turns,
+               "gesture_rate": round(len(gestures) / n_turns, 2) if n_turns else None, "gestures": gesture_counts}
         summary[level] = row
         lines.append(f"| {level} | {row['runs']} | {rules} | {jargon} | {reveal} | "
                      f"{'-' if problems is None else problems} | {'-' if minimising is None else minimising} | {row['median_ms']} | {row['p95_ms']} |")
+    lines += ["", "## Head gestures", ""]
+    for level, row in summary.items():
+        lines.append(f"- {level}: {row['gesture_rate']:.0%} of replies, {row['gestures'] or 'none'}")
     lines += ["", "## Failures", ""]
     for r in results:
         tag = f"{r['level']} run {r['run']}"
@@ -201,7 +221,7 @@ async def main() -> None:
     for r in results:
         name = f"{r['level']}-run{r['run']}"
         (out / f"{name}.md").write_text(f"# {name}\n\n" + "\n\n".join(
-            f"**Q{t['n']} ({t['topic']})** {t['q']}  \n[{t['emotion']}] {t['text']}  \n_{t['ms']} ms_"
+            f"**Q{t['n']} ({t['topic']})** {t['q']}  \n[{t['emotion']}{'|' + t['gesture'] if t.get('gesture') else ''}] {t['text']}  \n_{t['ms']} ms_"
             + ("".join(f"  \n- FAIL {f}" for f in t["fails"])) for t in r["turns"]) + "\n")
     (out / "raw.json").write_text(json.dumps(results, indent=1, ensure_ascii=False))
 
@@ -210,7 +230,7 @@ async def main() -> None:
     for level, row in summary.items():
         print(f"{level:>6}: {row['runs']} runs, {row['rule_fails']} rule fails, {row['jargon']} jargon, "
               f"{row['reveal_fails']} reveal, judge {row['judge_problems']} (+{row['minimising']} minimising), "
-              f"median {row['median_ms']} ms, p95 {row['p95_ms']} ms")
+              f"median {row['median_ms']} ms, p95 {row['p95_ms']} ms, gestures {row['gesture_rate']:.0%} {row['gestures']}")
 
 
 if __name__ == "__main__":

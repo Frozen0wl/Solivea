@@ -226,7 +226,7 @@ export default function TalkScreen({ config, onEnd }) {
       setState('thinking')
       const t0 = performance.now()
       try {
-        const { reply, emotion } = await fetch(`/api/sessions/${session.id}/turn`, {
+        const { reply, emotion, pose } = await fetch(`/api/sessions/${session.id}/turn`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: clean, student: studentRef.current }),
@@ -234,6 +234,7 @@ export default function TalkScreen({ config, onEnd }) {
         const replyMs = performance.now() - t0
         setTranscript((t) => [...t, { who: 'patient', text: reply }])
         say(reply, emotion, {
+          pose,
           onStart: () => {
             setState('speaking')
             setTiming({ stt: sttMs, reply: replyMs, voice: performance.now() - t0 - replyMs })

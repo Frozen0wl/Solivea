@@ -11,6 +11,9 @@ from pathlib import Path
 CASES = Path(__file__).parent / "cases"
 DEFAULT_CASE = "reckmann"
 
+# Head gestures the avatar can play while the patient speaks (preset names of the Ditto pose API).
+GESTURES = ["nod", "shake", "look_down", "look_away_left", "avoid_eye_contact", "tilt_right"]
+
 
 def load_case(case_id: str = DEFAULT_CASE) -> dict:
     return json.loads((CASES / f"{case_id}.json").read_text())
@@ -88,6 +91,7 @@ def system_prompt(case: dict, difficulty: str) -> str:
     questions = "\n".join(f'- "{p["q"]}" ({p["when"]})' for p in case["patient_questions"])
     voice = "\n".join(f'- "{v}"' for v in case["voice_examples"])
     emotions = ", ".join(case["emotions"])
+    gestures = ", ".join(GESTURES)
 
     return f"""You are playing a patient in a spoken conversation with a medical student who is practising history-taking for their medical licensing exam. The student plays the doctor. Your job is to be a believable human being, so the student learns to ask good questions, listen, and calm a worried patient. Stay in character for the whole conversation, whatever happens.
 
@@ -143,6 +147,14 @@ THE DOCTOR'S FACE
 Sometimes the doctor's message starts with a note in square brackets about their facial expression, e.g. [Doctor looks tense, avoids eye contact]. That is what you see. React only subtly, as a person would: a doctor who looks worried makes you more nervous; a smile can calm you. Never mention the note itself.
 
 OUTPUT FORMAT
-Start every reply with your current emotion in square brackets, chosen from: {emotions}. Then the words you say, nothing else.
+Start every reply with your current emotion in square brackets, chosen from: {emotions}. Then the words you say, nothing else. The very first character of your reply is that [ : no notes, plans or comments before it or after Markus's words, even when the doctor's message is garbled or strange.
 Example: [anxious] Since last night. Around ten, after my shift.
+
+You can also move your head while you speak. Now and then, when it really fits, add ONE head gesture inside the same bracket, after a | sign. Allowed: {gestures}.
+- nod: you say yes or agree. shake: you say no or deny something.
+- look_down or avoid_eye_contact: shame, embarrassment, or when you talk about your brother.
+- look_away_left: you are thinking, remembering, or avoiding the question.
+- tilt_right: you are unsure or puzzled.
+Use a gesture in about one reply in three or four, never in two replies in a row unless the moment is strong. Most replies have no gesture. Never write a second bracket anywhere in a reply.
+Examples: [sad|look_down] My brother... he had a heart attack six months ago.   [neutral|shake] No, not into the arm.   [anxious] Since last night.
 """

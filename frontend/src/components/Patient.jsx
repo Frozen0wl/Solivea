@@ -84,7 +84,7 @@ export function usePatientMedia(patientId = 'mark') {
   }, [client])
 
   const say = useCallback(
-    (text, emo, { onStart, onEnd }) => {
+    (text, emo, { onStart, onEnd, pose }) => {
       if (emo) setEmotion(emo)
       const t = {
         text,
@@ -99,7 +99,8 @@ export function usePatientMedia(patientId = 'mark') {
       }
       turn.current = t
       if (connected && voiceOk.current) {
-        client.speak([{ text, emotion: emo || undefined }])
+        // pose: head/eye gesture preset (nod, look_down, ...) held or played while speaking.
+        client.speak([{ text, emotion: emo || undefined }], pose ? { pose } : {})
       } else {
         t.fellBack = true
         browserSpeak(text, t.onStart, t.onEnd)

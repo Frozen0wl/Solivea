@@ -230,6 +230,31 @@ def face_note(student: dict | None) -> str:
     return f"[{', '.join(parts)}] " if parts else ""
 
 
+# Head gestures the patient may add to its emotion tag: "[sad|look_down] text".
+# Allowed names live in persona.GESTURES (presets of the Ditto renderer, pipeline/server/gestures.py).
+GESTURES = set(persona.GESTURES)
+_FIRST_TAG = re.compile(r"\[\s*[a-zA-Z_ ]+?\s*(?:\|\s*[a-zA-Z_]+\s*)?\]")
+_GESTURE_TAG = re.compile(r"^(\s*\[\s*[a-zA-Z_ ]+?)\s*\|\s*([a-zA-Z_]+)\s*\]")
+
+
+def split_gesture(raw: str) -> tuple[str, str | None]:
+    """'[sad|look_down] text' -> ('[sad] text', 'look_down'). Unknown gestures are dropped.
+
+    Text before the first tag is dropped too: the model once wrote a planning note first
+    ("Garbled -> ask to repeat.\n\n[neutral|tilt_right] Sorry..."), which must not be spoken.
+    Done before llm.parse, which only understands '[emotion]' and cuts at a second tag.
+    """
+    first = _FIRST_TAG.search(raw)
+    if first and first.start() > 0:
+        print(f"[turn] dropped text before the tag: {raw[:first.start()].strip()[:80]!r}")
+        raw = raw[first.start():]
+    m = _GESTURE_TAG.match(raw)
+    if not m:
+        return raw, None
+    pose = m.group(2).lower()
+    return m.group(1) + "]" + raw[m.end():], (pose if pose in GESTURES else None)
+
+
 @app.post("/api/sessions/{sid}/turn")
 async def turn(sid: str, body: TurnIn):
     s = LIVE.get(sid)
@@ -239,6 +264,7 @@ async def turn(sid: str, body: TurnIn):
     case = s["case"]
     try:
         raw, ms = await s["llm"].ask(face_note(body.student) + body.text)
+        raw, pose = split_gesture(raw)
         text, emotion = llm.parse(raw, case["emotions"], case["default_emotion"])
         if not text:
             raise ValueError("empty reply")
@@ -246,10 +272,10 @@ async def turn(sid: str, body: TurnIn):
     except Exception as ex:  # LLM down: keep the demo alive with the scripted patient
         print(f"LLM failed ({ex!r}), using scripted patient")
         text, emotion, _ = patient.reply(body.text, s["difficulty"])
-        ms, source = None, "scripted"
-    s["turns"].append({"you": body.text, "patient": text, "emotion": emotion, "student": body.student})
+        ms, source, pose = None, "scripted", None
+    s["turns"].append({"you": body.text, "patient": text, "emotion": emotion, "pose": pose, "student": body.student})
     s["hidden_fact_found"] |= bool(HIDDEN_FACT.search(text))
-    return {"reply": text, "emotion": emotion, "llm_ms": ms, "source": source}
+    return {"reply": text, "emotion": emotion, "pose": pose, "llm_ms": ms, "source": source}
 
 
 @app.post("/api/sessions/{sid}/end")
