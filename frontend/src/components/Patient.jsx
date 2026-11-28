@@ -5,6 +5,7 @@
  * If the media server is not running at all, the patient falls back to the orb.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AvatarStage } from '@pipeline/avatarStage'
 import { PatientClient } from '@pipeline/patientClient'
 
 function browserSpeak(text, onStart, onEnd) {
@@ -134,23 +135,36 @@ function Orb({ state }) {
 }
 
 export function PatientView({ media, state }) {
-  const canvas = useRef(null)
+  // Still image, idle loop and live frames in one stage with dissolves between them, so a change of
+  // expression blends instead of cutting; the new emotion's face appears when the patient starts
+  // speaking it (pipeline/web/src/lib/avatarStage.ts).
+  const frame = useRef(null)
+  const stage = useRef(null)
   const [broken, setBroken] = useState(false)
-  useEffect(() => media.client.attachCanvas(canvas.current), [media.client, media.info])
+  const show = Boolean(media.faceUrl) && !broken
 
-  if (!media.faceUrl || broken) return <Orb state={state} />
+  useEffect(() => {
+    if (!show || !frame.current) return
+    const s = new AvatarStage(media.client)
+    s.el.querySelector('img')?.addEventListener('error', () => setBroken(true))
+    frame.current.appendChild(s.el)
+    stage.current = s
+    return () => {
+      s.destroy()
+      stage.current = null
+    }
+  }, [media.client, show])
+  useEffect(() => stage.current?.setLiveVideo(Boolean(media.video)), [media.video, show])
+  useEffect(() => stage.current?.setFace(media.faceUrl, media.idleUrl), [media.faceUrl, media.idleUrl, show])
+  useEffect(() => stage.current?.setSpeaking(Boolean(media.speaking)), [media.speaking, show])
+
+  if (!show) return <Orb state={state} />
 
   return (
     <div className={`pt-avatar ${state}`}>
       <span className="patient-ring r1" />
       <span className="patient-ring r2" />
-      <div className="patient-frame">
-        <img key={media.faceUrl} src={media.faceUrl} alt="Patient" onError={() => setBroken(true)} />
-        {media.idleUrl && !media.speaking && (
-          <video key={media.idleUrl} src={media.idleUrl} autoPlay loop muted playsInline />
-        )}
-        <canvas ref={canvas} style={{ opacity: media.speaking && media.video ? 1 : 0 }} />
-      </div>
+      <div className="patient-frame" ref={frame} />
     </div>
   )
 }

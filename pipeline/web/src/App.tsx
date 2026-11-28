@@ -72,7 +72,7 @@ export default function App() {
 
       <section className="grid">
         <div>
-          <PatientAvatar client={p.client} faceUrl={p.faceUrl} idleUrl={p.idleUrl} speaking={p.speaking} />
+          <PatientAvatar client={p.client} faceUrl={p.faceUrl} idleUrl={p.idleUrl} speaking={p.speaking} video={p.status.video} />
           <div className="metrics">
             {p.emotion && <span>emotion <b>{p.emotion}</b></span>}
             {p.lastMetrics && (

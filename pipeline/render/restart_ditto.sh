@@ -2,7 +2,12 @@
 # Restart the Ditto renderer on the GPU box (lives in /var/tmp, never NFS home).
 cd /var/tmp/toyi_solivea
 mkdir -p faces
-for d in pipeline/assets/faces/*/; do ln -sfn "$PWD/$d" "faces/$(basename "$d")"; done
+# link repo patients; patients added through the API live in real folders here and are left alone
+for d in pipeline/assets/faces/*/; do
+  n=$(basename "$d")
+  if [ -d "faces/$n" ] && [ ! -L "faces/$n" ]; then continue; fi
+  ln -sfn "$PWD/$d" "faces/$n"
+done
 for p in $(pgrep -u "$USER" -f "pipeline/render/ditto_server"); do [ "$p" != "$$" ] && kill "$p"; done
 sleep 2
 # once a token exists (render/serve_public.sh), the renderer never runs without it: a public tunnel may point here

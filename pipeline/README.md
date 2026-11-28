@@ -225,6 +225,32 @@ The demo page has the same flow under "+ add character".
 Renderer messages behind this: `put_face`, `put_meta`, `get_face`, and `faces` (with metadata). See the docstring of
 `render/ditto_server.py`.
 
+## Expression changes (smooth transitions)
+
+`AvatarStage` (`web/src/lib/avatarStage.ts`, framework-free) shows the still image, idle loop and live frames
+in one box. Both the demo's `<PatientAvatar>` and the talk screen's `PatientView` use it.
+
+- **Timing:** a new emotion's face is staged and appears when the patient starts *speaking* it. Before, it
+  appeared the moment the reply was sent, about 1 s early.
+- **Dissolve:** every visible change cross-fades over 350 ms: idle → live, live → idle, and one expression to
+  the next. Idle videos are preloaded and swapped in, never re-created mid-transition.
+- **Alignment matters:** a dissolve only looks like a change of expression if the expression images line up.
+  `avatar/align_set.py <dir>` aligns every expression image to `neutral.png` on landmarks that don't move with
+  expression (eye corners, nose bridge, nose tip). Markus's separately generated images were up to ~26 px
+  apart, which showed as a doubled shoulder outline; aligned, they're within 1-3 px. Run it after adding
+  expression images, then re-bake the idle loops.
+- **Measured** with Chrome's screencast during an anxious → sad reply:
+
+  | | Largest single-frame change |
+  |---|---|
+  | hard cut | 19.5 (the whole change in one frame) |
+  | dissolve | 4.7 |
+  | dissolve + aligned faces | 3.7 (no doubled outline) |
+
+- **Still per turn:** a turn's face is fixed by its first segment, so the expression changes between replies,
+  not mid-sentence.
+- `?fade=<ms>` on the demo page changes the dissolve length (`?fade=0` = hard cuts, for comparison).
+
 ## Head pose and gaze
 
 Head turn, tilt, nod and gaze run inside Ditto, so they stay in sync with the lip movement.

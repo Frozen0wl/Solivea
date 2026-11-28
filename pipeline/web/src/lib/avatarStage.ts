@@ -1,0 +1,166 @@
+/**
+ * Smooth avatar display: still image, idle loop and live Ditto frames in one box, with a dissolve
+ * between whatever is on screen and what comes next. Framework-free (React wrappers call it).
+ *
+ * Why: switching emotion swapped images instantly (and ~1 s before the patient spoke), and the idle
+ * video was re-created between turns, so expression changes looked like cuts. Now:
+ *  - a new emotion's face/idle is *staged* and only shown when the patient starts speaking it
+ *    (or right away when there is no live video, e.g. renderer down);
+ *  - every visible change is a dissolve: the current picture is snapshotted onto an overlay canvas
+ *    that fades out over the new one (~0.35 s), so faces blend instead of jumping;
+ *  - idle videos are preloaded and kept, never re-created mid-transition.
+ */
+import type { PatientClient } from './patientClient'
+
+type Face = { still: string | null; idle: string | null }
+
+export class AvatarStage {
+  readonly el: HTMLDivElement
+  private img = document.createElement('img')
+  private idle = document.createElement('video')
+  private next = document.createElement('video') // preloads the upcoming idle loop
+  private live = document.createElement('canvas')
+  private fade = document.createElement('canvas')
+  private shown: Face = { still: null, idle: null }
+  private staged: Face | null = null
+  private speaking = false
+  private liveVideo = false
+  private fadeMs: number
+  private fadeTimer = 0
+
+  constructor(client: PatientClient, opts: { fadeMs?: number } = {}) {
+    this.fadeMs = opts.fadeMs ?? 350
+    this.el = document.createElement('div')
+    this.el.className = 'avatar-stage'
+    Object.assign(this.el.style, { position: 'absolute', inset: '0', overflow: 'hidden' })
+    for (const v of [this.idle, this.next]) {
+      v.muted = true
+      v.loop = true
+      v.playsInline = true
+      v.preload = 'auto'
+    }
+    this.next.style.display = 'none'
+    for (const e of [this.img, this.idle, this.live, this.fade]) {
+      Object.assign(e.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', objectFit: 'cover' })
+    }
+    this.live.style.opacity = '0'
+    this.idle.style.opacity = '0'
+    this.fade.style.opacity = '0'
+    this.fade.style.pointerEvents = 'none'
+    this.img.alt = 'Patient'
+    this.el.append(this.img, this.idle, this.next, this.live, this.fade)
+    client.attachCanvas(this.live)
+  }
+
+  /** The face/idle loop for the current emotion. Shown immediately the first time, otherwise staged
+   * until the patient starts speaking (or immediately if `now`). */
+  setFace(still: string | null, idle: string | null, now = false) {
+    const f = { still, idle }
+    if (!this.shown.still || now || !this.liveVideo) return this.show(f)
+    if (f.still === this.shown.still && f.idle === this.shown.idle) {
+      this.staged = null
+      return
+    }
+    this.staged = f
+    if (f.idle) {
+      this.next.src = f.idle // start loading now; swapped in when the turn starts
+      this.next.load()
+    }
+    if (f.still) new Image().src = f.still
+  }
+
+  /** Whether lip-synced frames are expected (renderer up). Without them, faces change right away. */
+  setLiveVideo(on: boolean) {
+    this.liveVideo = on
+    if (!on && this.staged) this.show(this.staged)
+  }
+
+  setSpeaking(on: boolean) {
+    if (on === this.speaking) return
+    this.speaking = on
+    this.dissolve(() => {
+      if (on && this.staged) this.apply(this.staged)
+      this.live.style.opacity = on && this.liveVideo ? '1' : '0'
+      this.idle.style.opacity = !on || !this.liveVideo ? (this.idle.src ? '1' : '0') : '0'
+      if (!on && this.idle.src) {
+        this.idle.currentTime = 0
+        this.idle.play().catch(() => {})
+      }
+    })
+  }
+
+  destroy() {
+    clearTimeout(this.fadeTimer)
+    this.el.remove()
+  }
+
+  // ------------------------------------------------------------------------------------------------
+
+  private show(f: Face) {
+    this.dissolve(() => this.apply(f))
+  }
+
+  private apply(f: Face) {
+    this.staged = null
+    if (f.still && f.still !== this.shown.still) this.img.src = f.still
+    if (f.idle !== this.shown.idle) {
+      if (f.idle && this.next.src.endsWith(f.idle) && this.next.readyState >= 2) {
+        // swap the preloaded element in: no reload, no blank frame
+        const old = this.idle
+        this.idle = this.next
+        this.next = old
+        this.idle.style.display = ''
+        this.idle.style.opacity = old.style.opacity
+        this.next.style.display = 'none'
+        this.next.pause()
+        this.el.insertBefore(this.idle, this.live)
+      } else if (f.idle) {
+        this.idle.src = f.idle
+      } else {
+        this.idle.removeAttribute('src')
+        this.idle.style.opacity = '0'
+      }
+      if (f.idle && !this.speaking) {
+        this.idle.style.opacity = '1'
+        this.idle.play().catch(() => {})
+      }
+    }
+    this.shown = f
+  }
+
+  /** Snapshot what is visible now onto the overlay, run `change`, then fade the snapshot out. */
+  private dissolve(change: () => void) {
+    const w = this.el.clientWidth || 512
+    const h = this.el.clientHeight || 512
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    this.fade.width = Math.round(w * dpr)
+    this.fade.height = Math.round(h * dpr)
+    const ctx = this.fade.getContext('2d')!
+    let drew = false
+    for (const layer of [this.img, this.idle, this.live] as const) {
+      if (layer.style.opacity === '0') continue
+      if (layer instanceof HTMLImageElement && !(layer.complete && layer.naturalWidth)) continue
+      if (layer instanceof HTMLVideoElement && layer.readyState < 2) continue
+      if (layer instanceof HTMLCanvasElement && !layer.width) continue
+      drawCover(ctx, layer, this.fade.width, this.fade.height)
+      drew = true
+    }
+    change()
+    if (!drew) return
+    clearTimeout(this.fadeTimer)
+    this.fade.style.transition = 'none'
+    this.fade.style.opacity = '1'
+    void this.fade.offsetWidth // commit opacity 1 before transitioning
+    this.fade.style.transition = `opacity ${this.fadeMs}ms ease`
+    this.fade.style.opacity = '0'
+  }
+}
+
+function drawCover(ctx: CanvasRenderingContext2D, src: CanvasImageSource & { width?: number }, W: number, H: number) {
+  const sw = src instanceof HTMLVideoElement ? src.videoWidth : src instanceof HTMLImageElement ? src.naturalWidth : (src as HTMLCanvasElement).width
+  const sh = src instanceof HTMLVideoElement ? src.videoHeight : src instanceof HTMLImageElement ? src.naturalHeight : (src as HTMLCanvasElement).height
+  if (!sw || !sh) return
+  const s = Math.max(W / sw, H / sh)
+  const dw = sw * s, dh = sh * s
+  ctx.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh)
+}

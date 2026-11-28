@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AvatarStage } from '../lib/avatarStage'
 import { PatientClient, mediaToken, type TurnMetrics } from '../lib/patientClient'
 
 export type PatientInfo = {
@@ -42,24 +43,33 @@ export function usePatient(patientId: string, base = '') {
 }
 
 /**
- * Layers, bottom to top: still emotion image, pre-baked idle loop (blinks, small head motion),
- * live Ditto frames while speaking. If the renderer is down, still image/idle loop + voice still work.
+ * The patient on screen: still image, idle loop and live frames, with dissolves between them
+ * (see lib/avatarStage.ts). A new emotion's face appears when the patient starts speaking it.
+ * If the renderer is down, the still image / idle loop + voice still work.
  */
-export function PatientAvatar({ client, faceUrl, idleUrl, speaking, size = 512 }: {
+export function PatientAvatar({ client, faceUrl, idleUrl, speaking, video = true, size = 512 }: {
   client: PatientClient
   faceUrl: string | null
   idleUrl?: string | null
   speaking: boolean
+  video?: boolean
   size?: number
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => client.attachCanvas(canvas.current), [client])
+  const box = useRef<HTMLDivElement>(null)
+  const stage = useRef<AvatarStage | null>(null)
+  useEffect(() => {
+    const fade = Number(new URLSearchParams(location.search).get('fade') ?? 350)  // ?fade=0 to compare with hard cuts
+    const s = new AvatarStage(client, { fadeMs: fade })
+    box.current?.appendChild(s.el)
+    stage.current = s
+    return () => { s.destroy(); stage.current = null }
+  }, [client])
+  useEffect(() => stage.current?.setLiveVideo(video), [video])
+  useEffect(() => stage.current?.setFace(faceUrl, idleUrl ?? null), [faceUrl, idleUrl])
+  useEffect(() => stage.current?.setSpeaking(speaking), [speaking])
   return (
-    <div className="avatar" style={{ width: size, height: size }}>
-      {faceUrl && <img src={faceUrl} alt="patient" />}
-      {idleUrl && <video key={idleUrl} src={idleUrl} autoPlay loop muted playsInline />}
-      <canvas ref={canvas} style={{ opacity: speaking ? 1 : 0 }} />
-      <span className={`dot ${speaking ? 'on' : ''}`} />
+    <div className="avatar" ref={box} style={{ width: size, height: size }}>
+      <span className={`dot ${speaking ? 'on' : ''}`} style={{ zIndex: 2 }} />
     </div>
   )
 }
