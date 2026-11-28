@@ -10,7 +10,7 @@
 /*
   Solivea presentation intro. Plays by itself after one click (browsers only allow sound after a click).
   Keys: Space pause/resume · → next scene · ← previous scene · R restart · F fullscreen
-  Put the filmed intro scene next to this file as intro.mp4 (or change CONFIG.introVideo below).
+  Put the filmed intro scene next to this file as intro.mov (or change CONFIG.introVideo below).
   Open with ?from=3 to start at scene 3 when rehearsing.
 */
 :root {
@@ -252,7 +252,7 @@ body.paused #pausedHint { opacity: 1; }
   <video id="introVideo" playsinline preload="auto"></video>
   <div id="videoMissing" hidden>
     <div class="eyebrow">Intro scene</div>
-    <p class="note" style="margin-top:10px">Video not found. Put it next to this file as <b>intro.mp4</b>.</p>
+    <p class="note" style="margin-top:10px">Video not found. Put it next to this file as <b>intro.mov</b>.</p>
   </div>
 </section>
 
@@ -415,7 +415,7 @@ body.paused #pausedHint { opacity: 1; }
 <script>
 /* ===================== EDIT HERE ===================== */
 const CONFIG = {
-  introVideo: "intro.mp4",                       // the filmed junior-doctor scene, next to this file
+  introVideo: "intro.mov",                       // the filmed junior-doctor scene, next to this file
   face: "../pipeline/assets/faces/markus/neutral.png",   // Markus, the patient the talk screen uses
   idle: "../pipeline/assets/idle/markus/neutral.mp4",    // his idle loop, used automatically once it exists
   // Doctor test. Text in [brackets] is shown in orange as a placeholder: replace with the real facts.
