@@ -11,6 +11,7 @@ Browser WebSocket /ws/patient?patient=mark[&token=...]   (token required when ME
   out (JSON)  {"type": "status", "video": bool}
               {"type": "turn_start", "turn", "emotion", "face_url", "idle_url" | null, "video": bool}
               {"type": "turn_end", "turn", "interrupted": bool, "metrics": {...}}
+              {"type": "video_lost", "turn"}   renderer taken by another user mid-turn; audio continues
               {"type": "error", "msg"}
   out (bin)   0x01 + float32 PCM 24 kHz mono (audio, in order)
               0x02 + u32 turn + u32 frame + JPEG (frame i plays at turn audio time i*40 ms)
@@ -49,7 +50,9 @@ log = logging.getLogger("patient")
 FACES = ROOT / "assets" / "faces"
 IDLE = ROOT / "assets" / "idle"
 SCENARIOS = ROOT / "scenarios"
+# Renderer: local SSH tunnel by default, or the box's public endpoint: wss://<host>.trycloudflare.com/?token=<DITTO_TOKEN>
 DITTO_URL = os.environ.get("DITTO_URL", "ws://127.0.0.1:8765")
+DITTO_URL_SAFE = DITTO_URL.split("?")[0]  # never echo the renderer token
 # Set when the server is shared publicly (ops/share.sh): every TTS turn costs API credits and the
 # renderer is single-tenant, so the WebSocket and /media API then require ?token= (or X-Media-Token).
 MEDIA_TOKEN = os.environ.get("MEDIA_TOKEN", "")
@@ -123,7 +126,7 @@ def patients():
 
 @app.get("/media/status", dependencies=[Depends(require_token)])
 def status():
-    return {"video": ditto.available, "renderer": DITTO_URL}
+    return {"video": ditto.available, "renderer": DITTO_URL_SAFE}
 
 
 class Session:
@@ -159,6 +162,11 @@ class Session:
         if m.get("utt") == self.ditto_utt and m["type"] in ("done", "interrupted"):
             self.metrics["frames"] = m.get("frames")
             self.video_done.set()
+        elif m.get("utt") == self.ditto_utt and m["type"] == "preempted":
+            # someone else's media server took the shared renderer: finish this turn voice-only
+            self.metrics["preempted"] = True
+            self.video_done.set()
+            await self.send_json({"type": "video_lost", "turn": self.turn})
         elif m["type"] == "error":
             log.warning("renderer error: %s", m)
             self.video_done.set()

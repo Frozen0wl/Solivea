@@ -163,15 +163,12 @@ export class PatientClient {
 
   private onJson(m: any) {
     switch (m.type) {
+      case 'video_lost':
+        if (this.cur && this.cur.turn === m.turn) this.dropVideo(this.cur)
+        break
       case 'status':
         this.video = !!m.video
-        if (!this.video && this.cur) {
-          this.cur.video = false
-          this.cur.frames.forEach((bmp) => bmp.close())
-          this.cur.frames.clear()
-          this.canvas?.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height)
-          if (!this.cur.started && this.cur.pending.length) this.startPlayback(this.cur)
-        }
+        if (!this.video && this.cur) this.dropVideo(this.cur)
         this.emitStatus()
         break
       case 'turn_start': {
@@ -220,6 +217,15 @@ export class PatientClient {
         if (idx === 0 && !t.started && t.pending.length) this.startPlayback(t)
       })
     }
+  }
+
+  /** Renderer gone (down or taken by another user): show the still/idle image, keep the audio. */
+  private dropVideo(t: Turn) {
+    t.video = false
+    t.frames.forEach((bmp) => bmp.close())
+    t.frames.clear()
+    this.canvas?.getContext('2d')?.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    if (!t.started && t.pending.length) this.startPlayback(t)
   }
 
   private startPlayback(t: Turn) {

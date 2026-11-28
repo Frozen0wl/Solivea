@@ -17,15 +17,23 @@ Ports: frontend 5173, backend 8000, media server 8100. The Ditto renderer runs o
 
 ### Using the patient without lab access
 
-Only one person, the **host**, needs the GPU: a TUM lab 5090 reached with their lab login. The host runs
-`pipeline/ops/share.sh`, which puts the media server behind a Cloudflare tunnel with an access token and prints
-a link. Everyone else:
+Only the box owner needs a TUM lab login. They run the Ditto renderer on a lab GPU and expose **only the
+renderer** through a Cloudflare tunnel on the box, with a token (`pipeline/render/serve_public.sh`). That prints
+one line to send to the team privately:
 
-- **Try the patient:** open the printed `https://….trycloudflare.com/?token=…` link.
-- **Build the frontend against it:** put the printed `MEDIA_URL` and `VITE_MEDIA_TOKEN` into `frontend/.env.local`,
-  and add the proxy entries from [pipeline/README.md](pipeline/README.md#use-it-from-the-app-frontend).
-- **Work offline:** run the media server locally with only a `MISTRAL_API_KEY`. The patient talks with a still
-  image instead of the live face.
+```
+DITTO_URL=wss://<random>.trycloudflare.com/?token=<token>
+```
+
+Everyone else:
+1. Put `MISTRAL_API_KEY` and that `DITTO_URL` in `.env` in the repo root.
+2. Run the media server: `cd pipeline && .venv/bin/uvicorn server.app:app --port 8100`. The voice is generated
+   locally with your own key, and the face comes from the box.
+3. Try the patient at http://localhost:8100. For the app, add the proxy entries from
+   [pipeline/README.md](pipeline/README.md#use-it-from-the-app-frontend) to `frontend/vite.config.js`.
+
+Without `DITTO_URL` everything works except the live face (still image instead). Several people can be connected
+at once; the latest speaker gets the face. Details: [pipeline/README.md](pipeline/README.md#run-it).
 
 
 ## Patient media pipeline in one paragraph
@@ -40,8 +48,9 @@ Put API keys in `.env` in the repo root (git-ignored):
 
 ```
 MISTRAL_API_KEY=...
+DITTO_URL=wss://...trycloudflare.com/?token=...   # from the box owner; omit = no live face
 SIMLI_API_KEY=...      # optional, unused (no face builds left on the free plan)
 OPENAI_API_KEY=...     # optional, unused by the pipeline
 ```
 
-Never commit `.env`. Don't post the share token in public channels: anyone holding it can spend the Mistral credits.
+Never commit `.env`. Keep `DITTO_URL` (it contains the renderer token) and share tokens out of public channels.

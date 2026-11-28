@@ -43,8 +43,9 @@ Mistral `voxtral-mini-tts-3-0` for the voice, MediaPipe Face Landmarker for the 
 | `assets/idle/<id>/` | | baked idle loops |
 | `avatar/normalize.py` | laptop or box | any photo -> framed square; rejects no face / several faces |
 | `avatar/gen_portraits.py` | image box | `base` (text -> portrait candidates), `variants` (photo -> per-emotion faces) |
-| `render/ditto_server.py` | 5090 box | Ditto streaming renderer over WebSocket (one client at a time) |
+| `render/ditto_server.py` | 5090 box | Ditto streaming renderer over WebSocket (many clients, one utterance at a time, optional token) |
 | `render/restart_ditto.sh` | 5090 box | (re)start it, link faces |
+| `render/serve_public.sh` | 5090 box | token + Cloudflare tunnel on the box: exposes only the renderer (`DITTO_URL` for the team) |
 | `render/bake_idle.py`, `eval_render.py`, `test_client.py` | laptop | idle loops; renderer checks (A/V offset, interrupt, all faces); latency probe |
 | `server/app.py` | laptop | FastAPI media server: TTS, renderer link, browser WebSocket, demo page (port **8100**) |
 | `server/smoke.py` | laptop | headless end-to-end check |
@@ -53,59 +54,66 @@ Mistral `voxtral-mini-tts-3-0` for the voice, MediaPipe Face Landmarker for the 
 
 ## Run it
 
-**Who needs what.** Only the *host*, the one machine that runs the live face, needs the GPU: a TUM lab 5090,
-reached with that person's lab login via `halle`. The host shares the media server through a Cloudflare tunnel
-(see "Share it with the team"), and everyone else just uses the link. A teammate can also run the media server
-on their own laptop with only a `MISTRAL_API_KEY`: voice, still/idle images and webcam emotion work, without the
-live face.
+**Who needs what.**
+- **The box owner** (whoever has a TUM lab login) runs the Ditto renderer on a lab 5090 and exposes **only the
+  renderer** through a Cloudflare tunnel on the box, behind a token. No SSH access or API keys are shared.
+- **Everyone else** runs the media server on their own laptop with their own `MISTRAL_API_KEY`, pointed at that
+  renderer. The voice is generated locally, and only audio and frames travel to and from the box.
+- **Without the renderer** the media server still works: voice, still/idle images and webcam emotion, no live face.
 
-Host setup: `.env` in the repo root with `MISTRAL_API_KEY`, and `ssh nc-9-3-3` working. Pick a free 5090 first
-with `nvidia-smi` on the `nc-9-*` machines.
+### A. Renderer on the box (box owner)
+
+Pick a free 5090 first: run `nvidia-smi` on the `nc-9-*` machines. One-time install: see the header of
+`ops/setup_render_box.sh` (installs into `/var/tmp`, ~20 GB).
 
 ```bash
-# 0. once per machine
-#    GPU box: see the header of ops/setup_render_box.sh (installs into /var/tmp, ~20 GB)
+rsync -a --exclude .venv --exclude node_modules --exclude web pipeline/ nc-9-3-3:/var/tmp/toyi_solivea/pipeline/
+ssh nc-9-3-3 'bash /var/tmp/toyi_solivea/pipeline/render/serve_public.sh'
+#  -> prints  DITTO_URL=wss://<random>.trycloudflare.com/?token=<token>   send this line to the team (privately)
+ssh nc-9-3-3 'bash /var/tmp/toyi_solivea/pipeline/render/serve_public.sh stop'   # take the public endpoint down
+```
+
+- `serve_public.sh` (re)starts Ditto with a token and runs `cloudflared` on the box. It uses HTTP/2, because TUM
+  blocks Cloudflare's default QUIC/UDP.
+- The token is in `/var/tmp/toyi_solivea/.ditto_token` (mode 600; `/var/tmp` is shared scratch). Delete it and
+  rerun to rotate.
+- Once a token exists, the renderer never starts without it, even via `restart_ditto.sh`.
+- The trycloudflare hostname changes on every start; re-send the `DITTO_URL` line afterwards. A fixed hostname
+  needs a named tunnel on a Cloudflare account with a domain.
+- Several media servers can stay connected at once. The GPU renders one utterance at a time, and **the latest
+  speaker gets the face**: the earlier turn gets `video_lost` and finishes voice-only.
+
+### B. Media server on your laptop (everyone)
+
+```bash
+# once
 uv venv -p 3.12 pipeline/.venv && uv pip install -p pipeline/.venv/bin/python -r pipeline/requirements.txt
 (cd pipeline/web && npm install && npm run build)
-
-# 1. renderer on the box (faces come from pipeline/assets/faces)
-rsync -a --exclude .venv --exclude node_modules --exclude web pipeline/ nc-9-3-3:/var/tmp/toyi_solivea/pipeline/
-ssh nc-9-3-3 'bash /var/tmp/toyi_solivea/pipeline/render/restart_ditto.sh'      # "[ditto] serving" when ready
-
-# 2. tunnel + media server on the laptop
-pipeline/ops/tunnel.sh nc-9-3-3 &
+# repo-root .env:
+#   MISTRAL_API_KEY=...
+#   DITTO_URL=wss://<random>.trycloudflare.com/?token=<token>     (from the box owner; omit = no live face)
 cd pipeline && .venv/bin/uvicorn server.app:app --port 8100
 # demo page: http://localhost:8100   (UI dev: cd web && npm run dev -> :5173, proxies to :8100)
 # headless check: .venv/bin/python -m server.smoke
 ```
 
-## Share it with the team (Cloudflare tunnel)
+Box owner, lowest-latency variant: skip the public URL, run `pipeline/ops/tunnel.sh nc-9-3-3 &` and set
+`DITTO_URL=ws://127.0.0.1:8765/?token=<token>`. The token is needed here too once `serve_public.sh` has created one.
 
-On the host, with the renderer tunnel from step 2 running, run this instead of plain uvicorn:
+Measured with the renderer over the public tunnel: first frame 0.8-1.1 s after speak(), about the same as the SSH
+tunnel. Change `/var/tmp/toyi_solivea` (`R=` in the setup scripts, paths in `restart_ditto.sh`, `serve_public.sh`,
+`ditto_server.py`) if you set up a box under your own user.
 
-```bash
-pipeline/ops/share.sh       # needs cloudflared on PATH (single binary, no Cloudflare account)
-```
+### C. Alternative: share a whole media server (`ops/share.sh`)
 
-Install cloudflared once: download `cloudflared-linux-amd64` from https://github.com/cloudflare/cloudflared/releases,
-`chmod +x` it, and put it on your PATH as `cloudflared`. On macOS: `brew install cloudflared`.
+`pipeline/ops/share.sh` puts your *media server* (voice plus face) behind a Cloudflare tunnel, with its own
+token in `pipeline/.media_token`. Teammates then need no Mistral key, but every turn spends yours.
 
-It prints:
-- a demo link `https://<random>.trycloudflare.com/?token=…`
-- the base URL and the token, for frontend dev
-
-The token is required for the WebSocket and the `/media` API. Every turn costs Mistral credits and the renderer
-is single-tenant. The token lives in `pipeline/.media_token` (git-ignored); delete that file to revoke it.
-
-- The trycloudflare hostname changes on every start; re-send the link after a restart. For a fixed hostname,
-  set up a named tunnel on a Cloudflare account with a domain.
-- Measured through the tunnel: voice starts ~1.2-1.4 s after speak() (about 0.3 s more than local).
-- **One live face at a time:** if two people speak at once, the later turn takes the renderer and the earlier
-  one finishes voice-only.
-
-Without the lab box everything still runs; the page shows "renderer down" and the patient talks with a still image.
-Change `/var/tmp/toyi_solivea` (`R=` in the setup scripts, paths in `restart_ditto.sh`/`ditto_server.py`) if you
-set up a box under your own user.
+- It prints a demo link `https://<random>.trycloudflare.com/?token=…`, plus `MEDIA_URL`/`VITE_MEDIA_TOKEN` for
+  `frontend/.env.local`.
+- It needs `cloudflared` on the laptop. Download `cloudflared-linux-amd64` from
+  https://github.com/cloudflare/cloudflared/releases and put it on PATH; on macOS, `brew install cloudflared`.
+- Voice starts ~1.2-1.4 s after speak() through it.
 
 ## Use it from the app (`frontend/`)
 
@@ -193,8 +201,13 @@ Then:
 
 ## Known limits
 
-- The renderer serves one client at a time. Stop the media server before `bake_idle.py` / `eval_render.py` / `test_client.py`.
-- Live video depends on the host's laptop: it holds both the renderer tunnel and the share tunnel.
+- One utterance renders at a time, and the latest speaker wins. Run `bake_idle.py` / `eval_render.py` while nobody else is talking to the patient.
+- Voxtral TTS returns HTTP 500 for many short lines (under ~40 chars) with an emotion tag such as `anxious`. It's not a rate limit: the
+  responses are 500 "Service unavailable", not 429, and untagged requests at the same pace never fail. `server/tts.py` races a tagged and
+  an untagged request for short lines and uses the tagged one when it works, so no latency is added. Short lines may then come out
+  without the explicit tag.
+- The public renderer runs from the box owner's lab account. Check that this fits TUM's rules for the lab machines, and stop it when
+  not needed (`serve_public.sh stop`).
 - The lab boxes are shared student PCs, reachable only via `halle`. Check `nvidia-smi` before using one, and stop your renderer when done (it holds ~7 GB of GPU memory).
 - There is no hosted backup: Simli needs ~4 h per face build and the free plan has none left. If the lab box is unavailable, the fallback is voice plus still image.
 - Webcam thresholds were checked on test faces fed as a fake camera, not on a real webcam yet. Expect to tune `rawScores()` in `studentEmotion.ts` on the demo laptop.

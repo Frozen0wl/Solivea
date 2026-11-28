@@ -1,8 +1,9 @@
 """Real-time talking-head renderer: Ditto (antgroup/ditto-talkinghead, Apache-2.0) behind a WebSocket.
 
-Runs on a lab GPU box (RTX 5090). The laptop backend reaches it through an SSH tunnel.
+Runs on a lab GPU box (RTX 5090). Media servers reach it through an SSH tunnel, or through the
+box's own Cloudflare tunnel (render/serve_public.sh) with DITTO_TOKEN set: wss://<host>/?token=<token>.
 
-Protocol (one utterance at a time; GPU is single-tenant):
+Protocol (several clients may connect; one utterance renders at a time and the latest start wins):
   client -> server
     text {"type": "start", "utt": int, "face": "mark/anxious", "emo": [2, 4]}
     binary  float32 little-endian PCM, 16 kHz mono (any chunk size, faster than real time is fine)
@@ -13,6 +14,7 @@ Protocol (one utterance at a time; GPU is single-tenant):
     binary  HEADER (utt u32, frame u32, server_ms f64) + JPEG frame, 25 fps timeline
     text {"type": "started", "utt", "setup_ms"} | {"type": "done", "utt", "frames", "first_frame_ms"}
     text {"type": "faces", "faces": [...]} | {"type": "error", "msg"}
+    text {"type": "preempted", "utt"}   another client started; finish this utterance voice-only
 
 Frame i of an utterance belongs at audio time i * 40 ms; the client schedules playback.
 """
@@ -180,91 +182,107 @@ class Renderer:
         self.active = False
 
 
-async def serve(r: Renderer, host: str, port: int):
+async def serve(r: Renderer, host: str, port: int, token: str = ""):
+    """Many clients may stay connected (one per teammate's media server); the GPU renders one
+    utterance at a time and the latest `start` wins. The previous owner gets {"type": "preempted"}
+    and finishes its turn voice-only. With `token`, clients must connect to /?token=<token>."""
+    import secrets
+    from urllib.parse import parse_qs, urlparse
+
     import websockets
 
     gpu = concurrent.futures.ThreadPoolExecutor(1)  # all Ditto calls in order on one thread
-    lock = asyncio.Lock()
+    loop = asyncio.get_running_loop()
+    run = lambda f, *a: loop.run_in_executor(gpu, f, *a)  # noqa: E731
+    out: asyncio.Queue = asyncio.Queue()
+    st = {"owner": None, "utt": -1, "t0": 0.0, "first": None, "frames": 0, "live": None, "fed": 0}
+
+    def on_jpeg(tok, utt):
+        def cb(i, jpg):
+            loop.call_soon_threadsafe(out.put_nowait, (tok, utt, i, jpg))
+        return cb
+
+    async def send(ws, payload):
+        try:
+            await ws.send(payload)
+        except Exception:  # noqa: BLE001 - owner went away; its handler cleans up
+            pass
+
+    async def sender():
+        while True:
+            tok, utt, i, jpg = await out.get()
+            if tok is not st["live"] or st["owner"] is None:
+                continue
+            if i == 0:
+                st["first"] = (time.perf_counter() - st["t0"]) * 1000
+                print(f"[ditto] utt {utt} first frame {st['first']:.0f}ms after start, "
+                      f"{st['fed'] / 16000:.2f}s audio received by then", flush=True)
+            st["frames"] = i + 1
+            await send(st["owner"], HEADER.pack(utt, i, time.time() * 1000) + jpg)
+
+    async def finish(ws, tok, utt):
+        await run(r.end)
+        while not out.empty():
+            await asyncio.sleep(0.005)
+        if tok is st["live"]:
+            await send(ws, json.dumps({"type": "done", "utt": utt, "frames": st["frames"],
+                                       "first_frame_ms": round(st["first"] or -1)}))
+
+    async def stop_current():
+        st["live"] = None
+        r.hard_stop()
+        await run(r.interrupt)
 
     async def handler(ws):
-        if lock.locked():
-            await ws.send(json.dumps({"type": "error", "msg": "renderer busy (one client at a time)"}))
-            return
-        async with lock:
-            loop = asyncio.get_running_loop()
-            out: asyncio.Queue = asyncio.Queue()
-            state = {"utt": -1, "t0": 0.0, "first": None, "frames": 0, "live": None, "fed": 0}
-
-            def on_jpeg(tok, utt):
-                def cb(i, jpg):
-                    loop.call_soon_threadsafe(out.put_nowait, (tok, utt, i, jpg))
-                return cb
-
-            async def sender():
-                while True:
-                    tok, utt, i, jpg = await out.get()
-                    if tok is not state["live"]:
+        if token:
+            given = parse_qs(urlparse(ws.request.path).query).get("token", [""])[0]
+            if not secrets.compare_digest(given, token):
+                await ws.close(4401, "missing or wrong renderer token")
+                return
+        print(f"[ditto] client connected ({ws.remote_address})", flush=True)
+        try:
+            async for msg in ws:
+                if isinstance(msg, bytes):
+                    if st["owner"] is ws and st["live"] is not None:
+                        st["fed"] += len(msg) // 4
+                        run(r.feed, np.frombuffer(msg, dtype="<f4").copy())
+                    continue
+                m = json.loads(msg)
+                typ = m.get("type")
+                if typ == "faces":
+                    await ws.send(json.dumps({"type": "faces", "faces": r.faces()}))
+                elif typ == "start":
+                    prev, prev_utt = st["owner"], st["utt"]
+                    if prev is not None and prev is not ws and st["live"] is not None:
+                        await send(prev, json.dumps({"type": "preempted", "utt": prev_utt}))
+                    await stop_current()
+                    tok = object()
+                    st.update(owner=ws, utt=int(m["utt"]), t0=time.perf_counter(), first=None, frames=0,
+                              live=tok, fed=0)
+                    try:
+                        ms = await run(r.begin, m["face"], m.get("emo", [4]), on_jpeg(tok, st["utt"]))
+                    except FileNotFoundError as e:
+                        st["live"] = None
+                        await ws.send(json.dumps({"type": "error", "msg": f"unknown face {e}"}))
                         continue
-                    if i == 0:
-                        state["first"] = (time.perf_counter() - state["t0"]) * 1000
-                        print(f"[ditto] utt {utt} first frame {state['first']:.0f}ms after start, "
-                              f"{state['fed'] / 16000:.2f}s audio received by then", flush=True)
-                    state["frames"] = i + 1
-                    await ws.send(HEADER.pack(utt, i, time.time() * 1000) + jpg)
-
-            send_task = asyncio.create_task(sender())
-            run = lambda f, *a: loop.run_in_executor(gpu, f, *a)  # noqa: E731
-            # Feeding is fire-and-forget on the single GPU thread (ordered), so the socket keeps
-            # reading while Ditto renders; `end` finishes in the background; `interrupt` stops
-            # the workers immediately from this thread.
-
-            async def finish(tok, utt):
-                await run(r.end)
-                while not out.empty():
-                    await asyncio.sleep(0.005)
-                if tok is state["live"]:
-                    await ws.send(json.dumps({"type": "done", "utt": utt, "frames": state["frames"],
-                                              "first_frame_ms": round(state["first"] or -1)}))
-
-            async def stop_current():
-                state["live"] = None
-                r.hard_stop()
-                await run(r.interrupt)
-
-            try:
-                async for msg in ws:
-                    if isinstance(msg, bytes):
-                        if state["live"] is not None:
-                            state["fed"] += len(msg) // 4
-                            run(r.feed, np.frombuffer(msg, dtype="<f4").copy())
-                        continue
-                    m = json.loads(msg)
-                    typ = m.get("type")
-                    if typ == "faces":
-                        await ws.send(json.dumps({"type": "faces", "faces": r.faces()}))
-                    elif typ == "start":
+                    await ws.send(json.dumps({"type": "started", "utt": st["utt"], "setup_ms": round(ms)}))
+                elif typ == "end":
+                    if st["owner"] is ws:
+                        asyncio.create_task(finish(ws, st["live"], st["utt"]))
+                elif typ == "interrupt":
+                    if st["owner"] is ws:
                         await stop_current()
-                        tok = object()
-                        state.update(utt=int(m["utt"]), t0=time.perf_counter(), first=None, frames=0, live=tok, fed=0)
-                        try:
-                            ms = await run(r.begin, m["face"], m.get("emo", [4]), on_jpeg(tok, state["utt"]))
-                        except FileNotFoundError as e:
-                            state["live"] = None
-                            await ws.send(json.dumps({"type": "error", "msg": f"unknown face {e}"}))
-                            continue
-                        await ws.send(json.dumps({"type": "started", "utt": state["utt"], "setup_ms": round(ms)}))
-                    elif typ == "end":
-                        asyncio.create_task(finish(state["live"], state["utt"]))
-                    elif typ == "interrupt":
-                        await stop_current()
-                        await ws.send(json.dumps({"type": "interrupted", "utt": state["utt"]}))
-            finally:
-                send_task.cancel()
-                r.hard_stop()
-                await run(r.interrupt)
+                        await ws.send(json.dumps({"type": "interrupted", "utt": st["utt"]}))
+        finally:
+            if st["owner"] is ws:
+                st["owner"] = None
+                await stop_current()
+            print("[ditto] client disconnected", flush=True)
 
-    async with websockets.serve(handler, host, port, max_size=2**24, compression=None):
-        print(f"[ditto] serving ws://{host}:{port}", flush=True)
+    asyncio.create_task(sender())
+    async with websockets.serve(handler, host, port, max_size=2**24, compression=None,
+                                ping_interval=20, ping_timeout=20):
+        print(f"[ditto] serving ws://{host}:{port}{' (token required)' if token else ''}", flush=True)
         await asyncio.Future()
 
 
@@ -275,9 +293,10 @@ def main():
     ap.add_argument("--size", type=int, default=512)
     ap.add_argument("--jpeg-q", type=int, default=80)
     a = ap.parse_args()
+    token = os.environ.get("DITTO_TOKEN", "")  # set by render/serve_public.sh; required when exposed
     r = Renderer(a.size, a.jpeg_q)
     r.warm()
-    asyncio.run(serve(r, a.host, a.port))
+    asyncio.run(serve(r, a.host, a.port, token))
 
 
 if __name__ == "__main__":

@@ -42,7 +42,7 @@ class DittoLink:
                 async with websockets.connect(self.url, max_size=2**24, compression=None,
                                               ping_interval=10, ping_timeout=10, open_timeout=5) as ws:
                     self.ws = ws
-                    log.info("connected %s", self.url)
+                    log.info("connected %s", self.url.split("?")[0])
                     await self._status(True)
                     async for msg in ws:
                         if isinstance(msg, bytes):
