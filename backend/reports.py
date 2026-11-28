@@ -6,6 +6,8 @@ Score (shown to the student with its breakdown, so "why 72?" has an answer):
   part score       weighted share of credit per part (history, safety) or share of
                    communication points met
   total            sum(part score * part weight), weights from the case's rubric
+  professionalism  insulting the patient, frightening him with an unfounded diagnosis, or
+                   making him walk out fails the exam: the total is capped at PRO_CAP
 
 Reports are kept in data/reports.jsonl (one JSON object per line, gitignored). No accounts:
 the browser sends a random device id; reports without one are returned but not stored.
@@ -23,6 +25,29 @@ _lock = threading.Lock()
 CREDIT = {"asked": 1.0, "partial": 0.5, "missed": 0.0}
 RANK = {"missed": 0, "partial": 1, "asked": 2}
 DISTRESS = {"anxious", "sad", "pain", "frustrated"}
+PRO_CAP = 20
+PRO_ISSUES = {
+    "disrespect": ("Disrespectful to the patient",
+                   "Stay respectful whatever happens: insulting or dismissing a patient fails the exam on its own."),
+    "harmful_claim": ("Frightening or unfounded claim",
+                      "Never tell the patient a diagnosis or treatment you have no basis for; say what you will check instead."),
+    "patient_left": ("The patient walked out",
+                     "Keep the patient in the conversation: if he wants to leave, stop, apologise and listen."),
+}
+
+
+def _professionalism(turns: list[dict], tags: dict[int, dict]) -> dict:
+    issues = []
+    for n in sorted(tags):
+        for f in tags[n]["flags"]:
+            if f in PRO_ISSUES:
+                if f == "patient_left" and any(i["type"] == f for i in issues):
+                    continue  # he walks out once; later "I'm going" replies add nothing
+                quote = turns[n - 1]["patient"] if f == "patient_left" else turns[n - 1]["you"]
+                issues.append({"turn": n, "type": f, "label": PRO_ISSUES[f][0], "quote": quote})
+    return {"ok": not issues, "issues": issues, "cap": PRO_CAP,
+            "label": "Professional conduct",
+            "detail": "No problems" if not issues else f"{len(issues)} problem(s): the score is capped at {PRO_CAP}"}
 
 
 def _checklist(case: dict, turns: list[dict], tags: dict[int, dict]) -> list[dict]:
@@ -86,13 +111,14 @@ def _communication(case: dict, turns: list[dict], tags: dict[int, dict]) -> list
             for c in case["rubric"]["communication"] if c["id"] in results]
 
 
-def _tips(checklist: list[dict], communication: list[dict]) -> list[str]:
+def _tips(checklist: list[dict], communication: list[dict], professionalism: dict) -> list[str]:
+    pro = list(dict.fromkeys(PRO_ISSUES[i["type"]][1] for i in professionalism["issues"]))
     missed = [i for i in checklist if i["status"] != "asked"]
     order = sorted(missed, key=lambda i: (i["part"] != "safety", not i["hidden"], i["status"] == "partial", -i["weight"]))
     tips = [i["tip"] for i in order[:2]]
     tips += [c["tip"] for c in communication if not c["ok"]][:1]
     tips += [i["tip"] for i in order[2:]]
-    return tips[:3]
+    return (pro + tips)[:3]
 
 
 def _nonverbal(turns: list[dict]) -> dict | None:
@@ -111,6 +137,7 @@ def build(session: dict, tags: dict[int, dict], duration_sec: int) -> dict:
     case, turns = session["case"], session["turns"]
     checklist = _checklist(case, turns, tags)
     communication = _communication(case, turns, tags)
+    professionalism = _professionalism(turns, tags)
     weights = case["rubric"]["weights"]
     parts = {
         "history": {"score": _part_score([i for i in checklist if i["part"] == "history"]),
@@ -120,17 +147,20 @@ def build(session: dict, tags: dict[int, dict], duration_sec: int) -> dict:
         "communication": {"score": round(100 * sum(c["ok"] for c in communication) / max(len(communication), 1)),
                           "weight": weights["communication"], "label": "Communication"},
     }
-    hidden_found = any(i["id"] == "brother_heart" and i["status"] != "missed" for i in checklist) or session["hidden_fact_found"]
+    raw_score = round(sum(p["score"] * p["weight"] for p in parts.values()))
+    hidden_found = any(i["id"] == "brother_heart" and i["status"] != "missed" for i in checklist)
     return {
         "id": session["id"], "case_id": case["id"], "title": case["title"], "door_note": case["door_note"],
         "diagnosis": case["diagnosis"], "mode": session["mode"], "difficulty": session["difficulty"],
         "started_at": session["started_at"], "duration_sec": duration_sec, "questions": len(turns),
-        "score": round(sum(p["score"] * p["weight"] for p in parts.values())),
+        "score": min(raw_score, PRO_CAP) if not professionalism["ok"] else raw_score,
+        "score_uncapped": raw_score,
         "parts": parts,
+        "professionalism": professionalism,
         "checklist": checklist,
         "communication": communication,
         "mood": [{"turn": i + 1, "emotion": t["emotion"]} for i, t in enumerate(turns)],
-        "tips": _tips(checklist, communication),
+        "tips": _tips(checklist, communication, professionalism),
         "nonverbal": _nonverbal(turns),
         "transcript": [{"turn": i + 1, "you": t["you"], "patient": t["patient"], "emotion": t["emotion"],
                         "pose": t.get("pose")} for i, t in enumerate(turns)],

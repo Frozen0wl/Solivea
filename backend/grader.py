@@ -28,7 +28,12 @@ FLAGS = {
     "answers_patient_question": "the doctor answers or responds to a question the patient asked in his previous reply",
     "summary": "the doctor summarises the history back to the patient",
     "next_steps": "the doctor explains next steps, tests or treatment",
+    # Professionalism: any of these fails the exam (score capped, see reports.py).
+    "disrespect": "the doctor insults, mocks, threatens, swears at or dismisses the patient ('don't be stupid', 'you're annoying', 'go away', wishing him harm)",
+    "harmful_claim": "the doctor tells the patient an unfounded, frightening or plainly wrong diagnosis, prognosis or treatment ('you'll have a heart attack soon', 'we must operate your leg')",
+    "patient_left": "the patient ends the consultation, walks out, refuses to go on, or asks for a different doctor because of how he was treated",
 }
+PROFESSIONALISM = ("disrespect", "harmful_claim", "patient_left")
 
 
 def _prompt(case: dict) -> str:
@@ -37,8 +42,12 @@ def _prompt(case: dict) -> str:
     return f"""You grade a medical student's history-taking in a practice exam, one exchange at a time. The student is the doctor; the patient is simulated. Do not chat; only grade.
 
 You receive one or more numbered exchanges at a time. For every exchange, decide:
-1. Which checklist items this exchange covered. An item counts when the doctor asked about it, or when the information came out in the patient's answer. Use "asked" when it is fully covered and "partial" when only partly (see each item's rule). Negative answers count ("No, not into the arm" covers the radiation item). Only list items this exchange actually covered.
-2. Which communication flags apply to the doctor's turn.
+1. Which checklist items the DOCTOR asked about in this exchange. Credit goes to the student's questions, not to the patient's talkativeness:
+   - An item counts only if the doctor's turn asks for that information, directly ("When did it start?") or with an open question aimed at it ("Tell me about the pain" covers character and location; "What brings you here?" covers only the reason for the visit).
+   - Information the patient volunteers without being asked does NOT count, even if it fully answers an item ("Mm-hmm, okay" earns nothing, whatever the patient says next).
+   - A question counts even if the answer is negative ("Does it go into your arm?" -> "No" covers radiation).
+   - Use "asked" when the question fully covers the item and "partial" when only partly (see each item's rule). Only list items this exchange's question covered. Off-topic or nonsense questions cover nothing.
+2. Which flags apply. Most are about the doctor's turn; patient_left is about the patient's reply. Be strict about disrespect and harmful_claim: one clear instance is enough.
 3. Whether the patient's reply ends with or contains a real question to the doctor about his health or care (patient_asked).
 
 CHECKLIST

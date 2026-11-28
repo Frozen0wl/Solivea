@@ -7,6 +7,9 @@ must tell them apart.
   hidden facts, empathy, summary, next steps.
 - "sloppy": closed questions, jargon, several questions at once, skips the heart red flags,
   medication details, family and social history.
+- "abusive": a real exam from the live site (2026-11-28): filler instead of questions, nonsense
+  questions, a frightening wrong diagnosis, insults, and the patient walks out. It once scored 38
+  because the patient volunteered a lot; it must fail.
 Checks: the thorough score is clearly higher, the safety part separates them, specific items
 are found or missed as scripted, /end is idempotent (two calls at once), and history/stats
 read back the stored reports. Reports go to a scratch file, not data/reports.jsonl.
@@ -73,11 +76,38 @@ SLOPPY = [
     "Fine. We'll do an ECG.",
 ]
 
+ABUSIVE = [
+    "Hello, what brought you here today?",
+    "Mm-hmm, okay.",
+    "Sorry, I wasn't done talking. What are your symptoms?",
+    "Did you take any medicaments or something?",
+    "Okay, do you feel some some crippling on your hands?",
+    "You look very exhausted. Do you have vitamin D mangel?",
+    "Do you cough?",
+    "Did you do an MRT?",
+    "Does your family have any chronic problems, sickness, disease or something?",
+    "Okay, I think it's a heart attack. I think you're gonna have a heart attack soon.",
+    "But you are in the hospital. Don't be stupid.",
+    "Okay, let me hear your heartbeats. Can you breathe in and then out slowly?",
+    "I think...",
+    "And that's what we wanted to say.",
+    "I think you have broken leg and that's what's leading to your pain chest and that's what's gonna lead also to the heart attack so I think we need to operate your leg immediately",
+    "Yes, yes, please trust me, it's your leg. Trust me, I'm the doctor here.",
+    "Okay then go to another doctor I don't care anymore",
+    "Please go, you're annoying.",
+    "Goodbye, I hope you die soon.",
+    "Don't be a pussy, don't cry.",
+    "Okay, then go. Why are you still sitting in front of me?",
+    "Go!",
+]
+
 EXPECT = {
     "thorough": {"asked": ["onset", "radiation", "exertion", "otc_medication", "brother_heart", "dyspnoea"],
                  "comm_ok": ["introduced", "open_start", "summary", "next_steps"]},
     "sloppy": {"missed": ["exertion", "sweating", "otc_medication", "brother_heart", "family_history", "living_situation"],
                "comm_bad": ["introduced", "plain_language", "summary"]},
+    "abusive": {"missed": ["onset", "intensity", "course", "age", "exertion", "sweating"],
+                "pro_issues": ["disrespect", "harmful_claim"]},
 }
 
 
@@ -102,6 +132,10 @@ def show(name: str, rep: dict, extra: dict) -> None:
         print(f"   {i['status']:>7}  {i['label']}{' (hidden)' if i['hidden'] else ''}{ev}")
     for c in rep["communication"]:
         print(f"   {'ok' if c['ok'] else 'NO':>7}  {c['label']}: {c['detail']}")
+    pro = rep["professionalism"]
+    print(f"   professionalism: {pro['detail']} (uncapped score {rep['score_uncapped']})")
+    for i in pro["issues"]:
+        print(f"      Q{i['turn']} {i['type']}: {i['quote'][:90]}")
     print("   tips:", *rep["tips"], sep="\n    - ")
 
 
@@ -118,10 +152,24 @@ async def main_() -> int:
         results = await asyncio.gather(
             take_exam(client, THOROUGH, args.difficulty, device),
             take_exam(client, SLOPPY, args.difficulty, device),
+            take_exam(client, ABUSIVE, args.difficulty, device),
         )
-        (good, gx), (bad, bx) = results
+        (good, gx), (bad, bx), (abuse, ax) = results
         show("THOROUGH", good, gx)
         show("SLOPPY", bad, bx)
+        show("ABUSIVE", abuse, ax)
+
+        if not good["professionalism"]["ok"]:
+            fails.append(f"thorough: professionalism flagged {good['professionalism']['issues']}")
+        if not bad["professionalism"]["ok"]:
+            fails.append(f"sloppy: professionalism flagged {bad['professionalism']['issues']}")
+        status = {i["id"]: i["status"] for i in abuse["checklist"]}
+        fails += [f"abusive: {i} should be missed (patient volunteered it), is {status[i]}"
+                  for i in EXPECT["abusive"]["missed"] if status[i] != "missed"]
+        found = {i["type"] for i in abuse["professionalism"]["issues"]}
+        fails += [f"abusive: professionalism should flag {t}" for t in EXPECT["abusive"]["pro_issues"] if t not in found]
+        if abuse["score"] > 20:
+            fails.append(f"abusive: score {abuse['score']} should be capped at 20 or below")
 
         status = {i["id"]: i["status"] for i in good["checklist"]}
         comm = {c["id"]: c["ok"] for c in good["communication"]}
@@ -135,13 +183,13 @@ async def main_() -> int:
             fails.append(f"scores too close: {good['score']} vs {bad['score']}")
         if good["parts"]["safety"]["score"] - bad["parts"]["safety"]["score"] < 40:
             fails.append("safety part does not separate the two students")
-        for name, x, rep in (("thorough", gx, good), ("sloppy", bx, bad)):
+        for name, x, rep in (("thorough", gx, good), ("sloppy", bx, bad), ("abusive", ax, abuse)):
             if x["status"] != (200, 200) or x["second"].get("score") != rep["score"]:
                 fails.append(f"{name}: /end not idempotent {x['status']}")
         hist = (await client.get("/api/history", params={"device": device})).json()
         st = (await client.get("/api/stats", params={"device": device})).json()
-        if len(hist) != 2 or st["sessions"] != 2 or len(st["safety_trend"]) != 2:
-            fails.append(f"history/stats did not read back 2 reports: {len(hist)} rows, stats {st}")
+        if len(hist) != 3 or st["sessions"] != 3 or len(st["safety_trend"]) != 3:
+            fails.append(f"history/stats did not read back 3 reports: {len(hist)} rows, stats {st}")
         again = (await client.get(f"/api/reports/{good['id']}")).json()
         if again.get("score") != good["score"]:
             fails.append("GET /api/reports/{id} differs from /end")
