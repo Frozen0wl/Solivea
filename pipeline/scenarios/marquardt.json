@@ -1,0 +1,16 @@
+{
+  "name": "Markus",
+  "default_emotion": "neutral",
+  "personality": "Upbeat, charming and talkative, a born salesman: quick with a friendly joke, used to winning people over and to keeping things moving. He treats the visit a bit like a meeting he wants to close fast, because he has an important client meeting in Vienna in three days and plans to drive there. He play",
+  "appearance": "a 40-year-old white German man, short dark-brown hair, clean-shaven, light-blue shirt under a navy quarter-zip sweater",
+  "emotions": [
+    {
+      "name": "embarrassed",
+      "fallback": "anxious",
+      "voice": "apologetic",
+      "face": "an embarrassed, sheepish expression, eyes glancing slightly down, awkward closed-mouth half-smile"
+    }
+  ],
+  "id": "marquardt",
+  "voice_id": "voice_485"
+}
