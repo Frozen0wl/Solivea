@@ -13,13 +13,13 @@
 
   Flow (3 min: 30 s film, 90 s demo, about 60 s spoken): click → intro film ("mission failed") → Retry
         → zoom-back film → live demo, signed in → proof (one tile per click) → the doctor's 229 pages scroll past,
-        then the doctor's verdict → architecture (voice in, face out; → stays on it).
-        Mission, vision, uses and the "Avelios" → "Solivea" ending are backup for Q&A (?from=N). Sources for the estimates are in the comments
+        then the doctor's verdict → architecture (voice in, face out) → "Avelios" becomes "Solivea" (→ stays on it).
+        Mission, vision and uses are backup for Q&A (?from=N). Sources for the estimates are in the comments
         above the mission and vision sections.
   Keys: → / Space / PageDown next · ← / PageUp back · R restart · F fullscreen
         In the demo, keys go to the app (hold Space to talk); leave it with "Finish" bottom right.
-  Rehearse from scene N with ?from=N (1 intro · 2 retry · 3 demo · 4 proof · 5 pages · 6 architecture;
-  backup: 7 mission · 8 vision · 9 hiring · 10 end · 11 built · 12 material · 13 feedback).
+  Rehearse from scene N with ?from=N (1 intro · 2 retry · 3 demo · 4 proof · 5 pages · 6 architecture · 7 end;
+  backup: 8 mission · 9 vision · 10 hiring · 11 built · 12 material · 13 feedback).
 */
 :root {
   --bg: #f6f8f9;
@@ -867,17 +867,18 @@ const ALL_SCENES = [
     } },
 ];
 
-// The pitch: film → retry → demo → proof → pages → architecture.
+// The pitch: film → retry → demo → proof → pages → architecture → end.
 // The other slides follow as Q&A backup, without the film.
-const PITCH = ["s-intro", "s-retry", "s-demo", "s-proof", "s-pages", "s-tech"];   // the architecture closes the pitch
+const PITCH = ["s-intro", "s-retry", "s-demo", "s-proof", "s-pages", "s-tech", "s-end"];   // architecture, then the Solivea ending
 
 // the page wall: all pages in the DOM from the start, so they are loaded by the time the scene plays
 $("#wall").innerHTML = Array.from({ length: CONFIG.pages }, (_, i) =>
   `<img src="pages/p${String(i + 1).padStart(3, "0")}.webp" alt="" decoding="async">`).join("");
-const BACKUP = ["s-mission", "s-vision", "s-hiring", "s-end", "s-built", "s-material", "s-feedback"];
+const BACKUP = ["s-mission", "s-vision", "s-hiring", "s-built", "s-material", "s-feedback"];
 const sceneById = (id) => ALL_SCENES.find((s) => s.id === id);
-// the architecture slide ends the pitch: no film in the corner, and → stays on it (backups via ?from=N)
-const pitchScene = (id) => id === "s-tech" ? { ...sceneById(id), film: "hidden", next() {} } : sceneById(id);
+// the architecture slide has no film in the corner; the ending closes the pitch and → stays on it (backups via ?from=N)
+const pitchScene = (id) => id === "s-tech" ? { ...sceneById(id), film: "hidden" }
+  : id === "s-end" ? { ...sceneById(id), next() {} } : sceneById(id);
 const SCENES = [...PITCH.map(pitchScene), ...BACKUP.map((id) => ({ ...sceneById(id), film: "hidden" }))];
 
 // ---------- build the tech slide from TECH ----------
