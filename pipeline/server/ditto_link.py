@@ -54,6 +54,7 @@ class DittoLink:
         self._judged = False                 # current utterance already measured
         self._strikes = 0                    # consecutive slow utterances on the primary
         self._avoid_primary_until = 0.0
+        self._next = None                    # (index, open connection) waiting to take over
 
     @property
     def available(self) -> bool:
@@ -67,35 +68,47 @@ class DittoLink:
     def start(self):
         self._task = asyncio.create_task(self._run())
 
-    async def _primary_back(self, ws):
-        """On a fallback: close it as soon as the primary answers again (between utterances)."""
+    async def _open(self, url: str):
         import websockets
+        return await websockets.connect(url, max_size=2**24, compression=None,
+                                        ping_interval=10, ping_timeout=10, open_timeout=5)
+
+    async def _handover(self, ws, index: int, conn):
+        """Make-before-break: `conn` (already open) replaces `ws` once no utterance is streaming,
+        so a reply never starts while no renderer is connected."""
+        while self._rs is not None:  # let the current utterance finish
+            await asyncio.sleep(0.5)
+        self._next = (index, conn)
+        await ws.close()
+
+    async def _primary_back(self, ws):
+        """On a fallback: switch back as soon as the primary answers again (between utterances)."""
         while True:
             await asyncio.sleep(PRIMARY_RECHECK_S)
             if time.monotonic() < self._avoid_primary_until:
                 continue  # primary was too slow: give it SLOW_AVOID_S before trying again
             try:
-                async with websockets.connect(self.urls[0], open_timeout=5, close_timeout=2):
-                    pass
+                conn = await self._open(self.urls[0])
             except Exception:  # noqa: BLE001 - primary still down
                 continue
-            while self._rs is not None:  # an utterance is streaming: wait for it to end
-                await asyncio.sleep(1)
             log.info("primary renderer %s is back, switching from %s", _safe(self.urls[0]), _safe(self.url))
-            await ws.close()
+            await self._handover(ws, 0, conn)
             return
 
     async def _run(self):
-        import websockets
         i = 0  # index into self.urls: start with the primary
         while True:
-            if i == 0 and len(self.urls) > 1 and time.monotonic() < self._avoid_primary_until:
+            pre, self._next = self._next, None  # connection opened ahead by a handover
+            conn = None
+            if pre:
+                i, conn = pre
+            elif i == 0 and len(self.urls) > 1 and time.monotonic() < self._avoid_primary_until:
                 i = 1  # primary was too slow a moment ago
             self.url = self.urls[i]
             back = None
             try:
-                async with websockets.connect(self.url, max_size=2**24, compression=None,
-                                              ping_interval=10, ping_timeout=10, open_timeout=5) as ws:
+                conn = conn or await self._open(self.url)
+                async with conn as ws:
                     self.ws = ws
                     log.info("connected %s%s", _safe(self.url), "" if i == 0 else " (fallback)")
                     await self._status(True)
@@ -129,8 +142,10 @@ class DittoLink:
             self._pending.clear()
             if self.ws is not None:
                 self.ws = None
-                await self._status(False)
-            await asyncio.sleep(2 if i == 0 else 0.5)
+                if not self._next:  # a handover reconnects at once: don't flash "no video"
+                    await self._status(False)
+            if not self._next:
+                await asyncio.sleep(2 if i == 0 else 0.5)
 
     def _measure(self, ws):
         """Frame rate of the current utterance on the primary; too slow twice -> fallback."""
@@ -152,10 +167,17 @@ class DittoLink:
             asyncio.create_task(self._switch_when_idle(ws))
 
     async def _switch_when_idle(self, ws):
-        while self._rs is not None:  # let the current utterance finish
-            await asyncio.sleep(0.5)
-        log.warning("switching to fallback renderer %s for %d s", _safe(self.urls[1]), SLOW_AVOID_S)
-        await ws.close()
+        """Primary too slow: connect a fallback first, then hand over between utterances."""
+        for j in range(1, len(self.urls)):
+            try:
+                conn = await self._open(self.urls[j])
+            except Exception as e:  # noqa: BLE001 - try the next fallback
+                log.warning("fallback renderer %s unreachable: %s", _safe(self.urls[j]), e)
+                continue
+            log.warning("switching to fallback renderer %s for %d s", _safe(self.urls[j]), SLOW_AVOID_S)
+            await self._handover(ws, j, conn)
+            return
+        self._avoid_primary_until = 0  # no fallback reachable: a slow renderer beats none
 
     async def _status(self, up: bool):
         if self.on_status:
