@@ -54,6 +54,7 @@ from emotions import EmotionSet  # noqa: E402
 from server.gestures import PRESETS, to_keys, to_live  # noqa: E402
 from server.ditto_link import DittoLink  # noqa: E402
 from server.fer import CLASSES as FER_CLASSES, FER  # noqa: E402
+from server.tempo import faster  # noqa: E402
 from server.tts import EL_MODELS, VOXTRAL_VOICES, ElevenLabsTTS, VoxtralTTS, voice_of  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -65,6 +66,8 @@ SCENARIOS = ROOT / "scenarios"
 # Renderer: local SSH tunnel by default, or the box's public endpoint: wss://<host>.trycloudflare.com/?token=<DITTO_TOKEN>
 DITTO_URL = os.environ.get("DITTO_URL", "ws://127.0.0.1:8765")
 # optional backup renderer(s), comma-separated: used when DITTO_URL can't be reached
+# patient speech tempo (1.0 = as the TTS made it); stretched without changing the pitch, see tempo.py
+SPEECH_RATE = float(os.environ.get("SPEECH_RATE", "1.15"))
 DITTO_URL_FALLBACK = [u.strip() for u in os.environ.get("DITTO_URL_FALLBACK", "").split(",") if u.strip()]
 DITTO_URL_SAFE = DITTO_URL.split("?")[0]  # never echo the renderer token
 # Set when the server is shared publicly (ops/share.sh): every TTS turn costs API credits and the
@@ -488,7 +491,7 @@ class Session:
                 if "silence" not in seg and seg.get("emotion"):
                     await self._maybe_change_face(turn, e, video)
                 source = (_silence(seg["silence"]) if "silence" in seg
-                          else speech(seg["text"], self.voice, e, self.voxtral_voice))
+                          else faster(speech(seg["text"], self.voice, e, self.voxtral_voice), SPEECH_RATE))
                 async for pcm in source:
                     if self.cancelled:
                         return
