@@ -64,11 +64,17 @@ const BUILTIN_ORDER = ['reckmann', 'marquardt']
 const order = (c) => (c.builtin ? (BUILTIN_ORDER.indexOf(c.id) + 1 || 50) : 100)
 
 function PlannedCard({ p, onOpen }) {
+  // portraits: frontend/public/portraits/<case id>.jpg (320 px, made from Avatars/<id>.png)
+  const [ok, setOk] = useState(true)
   return (
     <button className="case-card planned" onClick={() => onOpen(p)}>
-      <div className="case-face empty">
-        <UserRound size={30} />
-      </div>
+      {ok ? (
+        <img className="case-face" src={`/portraits/${p.id}.jpg`} alt="" loading="lazy" onError={() => setOk(false)} />
+      ) : (
+        <div className="case-face empty">
+          <UserRound size={30} />
+        </div>
+      )}
       <div className="case-body">
         <div className="case-tags">
           <span className="tag soon">

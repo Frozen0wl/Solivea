@@ -770,3 +770,14 @@ textarea.auto {
   margin-top: 8px;
   line-height: 1.5;
 }
+
+/* planned portraits: shown, but muted so "coming soon" still reads as not available */
+.case-card.planned img.case-face {
+  filter: grayscale(0.35) saturate(0.85);
+  opacity: 0.9;
+}
+
+.case-card.planned:hover img.case-face {
+  filter: none;
+  opacity: 1;
+}
