@@ -647,9 +647,30 @@ $("#retry").addEventListener("click", (e) => { e.stopPropagation(); retry(); });
 
 // ---------- the live demo: preloaded and signed in while we pitch ----------
 const demo = $("#demo"), frame = $("#demoFrame");
+// The demo slide opens straight into a running exam: hard mode, facial expressions on. The app's embed mode (?embed=1)
+// starts an exam on {type: "solivea:start"} and goes home on {type: "solivea:reset"}; it only accepts messages from
+// its own site, so this works when the deck is served by the demo's site (/presentation/intro.html).
+const LIVE_EXAM = { difficulty: "hard", camera: true };
+let demoReady = false, examRunning = false;
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+  if (e.data?.type === "solivea:ready") { demoReady = true; if (SCENES[current]?.id === "s-demo") startExam(); }
+  if (e.data?.type === "solivea:back" && SCENES[current]?.id === "s-demo") goTo(current + 1);  // Esc inside the app
+});
+function startExam() {
+  if (!demoReady || examRunning) return;  // not loaded yet: starts on "solivea:ready"
+  examRunning = true;
+  frame.contentWindow.postMessage({ type: "solivea:start", ...LIVE_EXAM }, location.origin);
+}
+function resetExam() {  // leaving the demo slide frees the exam room; coming back starts a fresh exam
+  if (!examRunning) return;
+  examRunning = false;
+  frame.contentWindow?.postMessage({ type: "solivea:reset" }, location.origin);
+}
 let demoUrl = CONFIG.demoUrl, demoToken = "";
 const signInLink = (next) => `${demoUrl}/login?token=${encodeURIComponent(demoToken)}&next=${encodeURIComponent(next)}`;
 async function loadDemo() {
+  demoReady = examRunning = false;  // a reload brings a fresh app
   let password = "";
   try {
     const c = await (await fetch("demo.json", { cache: "no-store" })).json();
@@ -659,7 +680,7 @@ async function loadDemo() {
   } catch { /* not served by serve.py: no password or token here */ }
   // Best case: the deck is served by the demo's own site (https://…/presentation/intro.html). Then the frame is the
   // same site, the login cookie from opening the deck is simply there, and no browser blocks it.
-  if (location.origin === new URL(demoUrl).origin) { frame.src = "/"; return; }
+  if (location.origin === new URL(demoUrl).origin) { frame.src = "/?embed=1"; return; }
   // Deck on another site (e.g. serve.py on localhost): sign in inside the frame with the token link. Works where the
   // browser keeps a partitioned cookie in a cross-site frame (Chrome, Edge, Firefox); "Open in tab" is the fallback.
   if (demoToken) { frame.src = signInLink("/"); return; }
@@ -823,6 +844,7 @@ const ALL_SCENES = [
 
   { id: "s-demo", film: "hidden", async run() {
       demo.classList.add("on");
+      startExam();                                      // loads while the slide fades in
       await wait(900);
       v2.pause();
       try { frame.focus(); frame.contentWindow.focus(); } catch {}   // so "hold Space to talk" works right away
@@ -881,7 +903,7 @@ async function goTo(i) {
   if (sc.film === "pip") { v2.classList.remove("show"); v2.pause(); lastFrame(v1); }
   if (sc.id !== "s-intro") v1.pause();
   filmState(sc.film);
-  if (sc.id !== "s-demo") { demo.classList.remove("on"); if (document.activeElement === frame) frame.blur(); }
+  if (sc.id !== "s-demo") { demo.classList.remove("on"); resetExam(); if (document.activeElement === frame) frame.blur(); }
   if (sc.id !== "s-built") $("#markusIdle").pause();
   try {
     const r = await sc.run(el);
