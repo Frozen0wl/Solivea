@@ -13,14 +13,13 @@
 
   Flow (3 min: 30 s film, 90 s demo, about 60 s spoken): click → intro film ("mission failed") → Retry
         → zoom-back film → live demo, signed in → proof (one tile per click) → the doctor's 229 pages scroll past,
-        then the doctor's verdict → mission (every student, anywhere) → vision ($100B a year from fewer
-        misdiagnoses) → uses (med students, psychologists, hospitals hiring) → "Avelios" becomes "Solivea".
-        The other slides come after the end, as backup for Q&A. Sources for the estimates are in the comments
+        then the doctor's verdict → architecture (voice in, face out; → stays on it).
+        Mission, vision, uses and the "Avelios" → "Solivea" ending are backup for Q&A (?from=N). Sources for the estimates are in the comments
         above the mission and vision sections.
   Keys: → / Space / PageDown next · ← / PageUp back · R restart · F fullscreen
         In the demo, keys go to the app (hold Space to talk); leave it with "Finish" bottom right.
-  Rehearse from scene N with ?from=N (1 intro · 2 retry · 3 demo · 4 proof · 5 pages · 6 mission · 7 vision
-  · 8 hiring · 9 end; backup: 10 built · 11 material · 12 tech · 13 feedback).
+  Rehearse from scene N with ?from=N (1 intro · 2 retry · 3 demo · 4 proof · 5 pages · 6 architecture;
+  backup: 7 mission · 8 vision · 9 hiring · 10 end · 11 built · 12 material · 13 feedback).
 */
 :root {
   --bg: #f6f8f9;
@@ -182,6 +181,9 @@ kbd { font-family: var(--sans); border: 1px solid var(--line); background: var(-
 .decision { padding: clamp(14px, 1.4vw, 24px); }
 .decision b { display: block; font-size: clamp(13px, 1.1vw, 18px); font-weight: 700; }
 .decision p { margin-top: 6px; color: var(--muted); font-size: clamp(12px, .98vw, 16px); line-height: 1.42; }
+
+#s-tech { padding-bottom: 8vh; }   /* last pitch slide, no film in the corner */
+.rail .st span { min-height: 4em; }
 
 /* ---------- proof: what the demo showed, measured (one tile per click) ---------- */
 .proof, .hire { text-align: center; }
@@ -561,21 +563,19 @@ const LEVELS = [   // backend/persona.py: same facts at every level, only how op
   "Guarded. Plays things down and drifts off topic. He never lies, you have to dig.",
 ];
 
-const TECH = {   // from the code: backend/llm.py, stt.py, remote_stt.py, grader.py, pipeline/server/*, pipeline/README.md
-  title: "From your question <em>to his answer.</em>",
-  stations: [      // { verb, name, where, stat }; stats are the measured ones from the code comments and README
-    { verb: "hears",  name: "Whisper large-v3-turbo", where: "self-hosted on an Apple GPU, filtered against invented words", stat: "~0.4 s" },
-    { verb: "thinks", name: "Claude Opus",            where: "plays Markus from the real case file, one live session per exam", stat: "~1.5–2 s" },
-    { verb: "speaks", name: "Voxtral TTS",            where: "streams his voice, with the emotion of every line", stat: "first audio 0.3–0.6 s" },
-    { verb: "moves",  name: "Ditto + GFPGAN",         where: "lip-synced face, live on an RTX 5090", stat: "27–30 fps" },
+const TECH = {   // the pitch's architecture slide; generic on purpose: no names of proprietary models
+  title: "From your voice <em>to his face.</em>",
+  stations: [      // { verb, name, where, stat }
+    { verb: "hears",    name: "Local speech-to-text", where: "Whisper on the laptop GPU, nothing leaves the device", stat: "~0.3 s" },
+    { verb: "thinks",   name: "Patient LLM",          where: "plays the real case file, picks an emotion for every line", stat: "~1.5 s" },
+    { verb: "speaks",   name: "Voice model",          where: "streams his voice with that emotion", stat: "first audio ~0.6 s" },
+    { verb: "moves",    name: "Ditto",                where: "lip-synced talking face, live on a GPU", stat: "25 fps" },
+    { verb: "sharpens", name: "GFPGAN",               where: "restores the face to photo quality", stat: "every frame" },
   ],
   decisions: [     // { title, text }
-    { title: "One live patient per exam",
-      text: "Claude runs as one persistent process, and we take the reply the moment the model finishes. That saves about 4 s on every question." },
-    { title: "Voice first, face locked to it",
-      text: "Audio streams to the browser and the GPU at once. Frame i plays at i × 40 ms of audio, so the lips never drift. GPU gone? He keeps talking." },
-    { title: "Graded while you talk",
-      text: "A second model, Claude Sonnet, checks every exchange in the background and credits only what you asked. Code turns that into the score." },
+    { title: "Reads your face", text: "The camera picks up your expression, so he reacts to how you look at him." },
+    { title: "Streams end to end", text: "Voice and face start before the reply is finished. Lips follow the audio, never drift." },
+    { title: "Graded while you talk", text: "A second LLM checks every exchange in the background and writes the report." },
   ],
 };
 
@@ -867,16 +867,18 @@ const ALL_SCENES = [
     } },
 ];
 
-// The pitch: film → retry → demo → proof → pages → mission → vision → hiring → end.
+// The pitch: film → retry → demo → proof → pages → architecture.
 // The other slides follow as Q&A backup, without the film.
-const PITCH = ["s-intro", "s-retry", "s-demo", "s-proof", "s-pages", "s-mission", "s-vision", "s-hiring", "s-end"];
+const PITCH = ["s-intro", "s-retry", "s-demo", "s-proof", "s-pages", "s-tech"];   // the architecture closes the pitch
 
 // the page wall: all pages in the DOM from the start, so they are loaded by the time the scene plays
 $("#wall").innerHTML = Array.from({ length: CONFIG.pages }, (_, i) =>
   `<img src="pages/p${String(i + 1).padStart(3, "0")}.webp" alt="" decoding="async">`).join("");
-const BACKUP = ["s-built", "s-material", "s-tech", "s-feedback"];
+const BACKUP = ["s-mission", "s-vision", "s-hiring", "s-end", "s-built", "s-material", "s-feedback"];
 const sceneById = (id) => ALL_SCENES.find((s) => s.id === id);
-const SCENES = [...PITCH.map(sceneById), ...BACKUP.map((id) => ({ ...sceneById(id), film: "hidden" }))];
+// the architecture slide ends the pitch: no film in the corner, and → stays on it (backups via ?from=N)
+const pitchScene = (id) => id === "s-tech" ? { ...sceneById(id), film: "hidden", next() {} } : sceneById(id);
+const SCENES = [...PITCH.map(pitchScene), ...BACKUP.map((id) => ({ ...sceneById(id), film: "hidden" }))];
 
 // ---------- build the tech slide from TECH ----------
 function buildTech() {
