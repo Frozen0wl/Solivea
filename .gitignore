@@ -7,3 +7,9 @@ __pycache__/
 dist/
 backend/eval/results/
 backend/data/
+
+# exam case material (removed from history 2026-11-29, keep local only)
+GERD Paktin Protokoll.pdf
+TVT- 2026 PAKTIN..pdf
+*PAKTIN*.pdf
+*Paktin*.pdf
