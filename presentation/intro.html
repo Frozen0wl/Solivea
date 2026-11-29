@@ -552,6 +552,7 @@ const CONFIG = {
   idle: "../pipeline/assets/idle/markus/neutral.mp4",   // his idle loop
   demoUrl: "https://solivea.melihy.net",                // overridden by serve.py's demo.json, which also has the password
   pages: 229,                                           // pages/p001.webp …: Düsseldorf cases 149 + GERD protocol 50 + DVT protocol 30
+  retryAt: 26.8,                                        // s into intro.mov: "mission failed" appears → show Retry with it
 };
 
 const LEVELS = [   // backend/persona.py: same facts at every level, only how openly he tells them changes
@@ -638,6 +639,7 @@ function retry() {
   if (SCENES[current].id !== "s-retry") return;
   const id = runId;
   film.classList.remove("retry-ready");
+  v1.pause();                                         // Retry pressed before the film's last second ran out
   v2.currentTime = 0;
   v2.classList.add("show");
   v2.onended = () => { if (id === runId) goTo(current + 1); };
@@ -702,7 +704,7 @@ function letters(el, word, dot = true) {
   el.innerHTML = [...word].map((c, i) => `<span style="transition-delay:${i * 70}ms">${c}</span>`).join("")
     + (dot ? `<span class="dot" style="transition-delay:${word.length * 70}ms">.</span>` : "");
 }
-async function anagram(w, from, to, ms = 1600) {
+async function anagram(w, from, to, ms = 2600) {
   const src = [...w.querySelectorAll("span")], used = new Set();
   const map = [...from].map((c) => { const j = [...to].findIndex((t, k) => !used.has(k) && t.toLowerCase() === c.toLowerCase()); used.add(j); return j; });
   const probe = document.createElement("div");
@@ -714,17 +716,21 @@ async function anagram(w, from, to, ms = 1600) {
   const anims = src.map((el, i) => {
     const t = tgt[map[i]];
     const dx = (t.offsetLeft - tW / 2) - (el.offsetLeft - sL - sW / 2);
-    const dy = (i % 2 ? -1 : 1) * 0.32 * em;
+    // First the letters fly apart (away from the word's centre, up or down, tilted), so it reads clearly as the
+    // same letters being shuffled; then they drift and land in their new places.
+    const off = el.offsetLeft - sL + el.offsetWidth / 2 - sW / 2;
+    const up = i % 2 ? -1 : 1, sx = off * 1.4, sy = up * 0.65 * em, rot = up * (7 + (i % 3) * 4);
     el.style.transitionDelay = "0ms";
-    setTimeout(() => { el.textContent = to[map[i]]; }, ms / 2 + i * 60);   // A -> a, s -> S mid-flight
+    setTimeout(() => { el.textContent = to[map[i]]; }, ms * 0.45 + i * 50);   // A -> a, s -> S while apart
     return el.animate([
-      { transform: "translate(0,0)" },
-      { transform: `translate(${dx / 2}px,${dy}px)`, offset: .5 },
-      { transform: `translate(${dx}px,0)` },
-    ], { duration: ms, delay: i * 60, easing: "cubic-bezier(.65,0,.35,1)", fill: "forwards" });
+      { transform: "translate(0,0) rotate(0deg)" },
+      { transform: `translate(${sx}px,${sy}px) rotate(${rot}deg)`, offset: .35 },
+      { transform: `translate(${sx + (dx - sx) * 0.3}px,${sy * 0.9}px) rotate(${rot / 2}deg)`, offset: .58 },
+      { transform: `translate(${dx}px,0) rotate(0deg)` },
+    ], { duration: ms, delay: i * 50, easing: "cubic-bezier(.45,0,.25,1)", fill: "forwards" });
   });
   probe.remove();
-  await wait(ms + src.length * 60 + 80);
+  await wait(ms + src.length * 50 + 80);
   anims.forEach((a) => a.cancel());
   w.innerHTML = [...to].map((c) => `<span>${c}</span>`).join("") + `<span class="dot">.</span>`;
 }
@@ -740,8 +746,8 @@ const ALL_SCENES = [
       v2.classList.remove("show");
       v1.currentTime = 0;
       try { await v1.play(); } catch { return NEXT; }   // no video: go straight to the pitch
-      await until(v1, "ended");
-      await wait(900);                                  // let "mission failed" land
+      // hand over to Retry as soon as "mission failed" is on screen; the film plays out underneath
+      while (!v1.ended && v1.currentTime < CONFIG.retryAt) await until(v1, "timeupdate");
       return NEXT;
     },
     next() { lastFrame(v1); goTo(current + 1); } },     // → during the film skips to its end
@@ -836,8 +842,9 @@ const ALL_SCENES = [
 
   { id: "s-retry", film: "full", async run() {
       v2.classList.remove("show"); v2.pause(); v2.currentTime = 0;
-      lastFrame(v1);
-      await wait(1500);                                 // let it grow back to full screen
+      const playing = !v1.paused && !v1.ended;          // straight from the intro: let the film finish by itself
+      if (!playing) lastFrame(v1);
+      await wait(playing ? 150 : 700);
       film.classList.add("retry-ready");
     },
     next() { if (!v2.classList.contains("show")) retry(); else goTo(current + 1); } },
@@ -901,7 +908,7 @@ async function goTo(i) {
   el.classList.add("on");
   film.classList.remove("beckon");
   if (sc.film === "pip") { v2.classList.remove("show"); v2.pause(); lastFrame(v1); }
-  if (sc.id !== "s-intro") v1.pause();
+  if (sc.id !== "s-intro" && sc.id !== "s-retry") v1.pause();
   filmState(sc.film);
   if (sc.id !== "s-demo") { demo.classList.remove("on"); resetExam(); if (document.activeElement === frame) frame.blur(); }
   if (sc.id !== "s-built") $("#markusIdle").pause();
