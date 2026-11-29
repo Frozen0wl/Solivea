@@ -64,6 +64,8 @@ IDLE = ROOT / "assets" / "idle"
 SCENARIOS = ROOT / "scenarios"
 # Renderer: local SSH tunnel by default, or the box's public endpoint: wss://<host>.trycloudflare.com/?token=<DITTO_TOKEN>
 DITTO_URL = os.environ.get("DITTO_URL", "ws://127.0.0.1:8765")
+# optional backup renderer(s), comma-separated: used when DITTO_URL can't be reached
+DITTO_URL_FALLBACK = [u.strip() for u in os.environ.get("DITTO_URL_FALLBACK", "").split(",") if u.strip()]
 DITTO_URL_SAFE = DITTO_URL.split("?")[0]  # never echo the renderer token
 # Set when the server is shared publicly (ops/share.sh): every TTS turn costs API credits and the
 # renderer is single-tenant, so the WebSocket and /media API then require ?token= (or X-Media-Token).
@@ -112,7 +114,7 @@ async def speech(text: str, voice: dict, emotion, fallback_voxtral: str):
     async for pcm in voxtral.stream(text, vid, emotion.voice):
         yield pcm
 fer = FER()
-ditto = DittoLink(DITTO_URL)
+ditto = DittoLink(DITTO_URL, DITTO_URL_FALLBACK)
 sessions: set["Session"] = set()
 _utt_counter = iter(range(1, 1 << 31))  # renderer utterance ids: unique across sessions and reconnects
 
@@ -368,7 +370,7 @@ async def media_fer(request: Request):
 
 @app.get("/media/status", dependencies=[Depends(require_token)])
 def status():
-    return {"video": ditto.available, "renderer": DITTO_URL_SAFE}
+    return {"video": ditto.available, "renderer": ditto.active}
 
 
 async def _silence(seconds: float):
