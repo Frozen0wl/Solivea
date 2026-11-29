@@ -23,6 +23,12 @@ function serveDirs(mounts) {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = decodeURIComponent((req.url || '').split('?')[0])
+        // The pitch deck reads demo.json for the demo's address; pointing it at this server makes the
+        // deck embed the local app (same origin, no login, local Whisper) instead of the live site.
+        if (url === '/presentation/demo.json') {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+          return res.end(JSON.stringify({ url: `http://${req.headers.host}` }))
+        }
         const mount = Object.keys(mounts).find((m) => url.startsWith(m))
         if (!mount) return next()
         let rel = url.slice(mount.length) || 'intro.html'
@@ -58,7 +64,11 @@ function serveDirs(mounts) {
 export default defineConfig({
   plugins: [
     react(),
-    serveDirs({ '/presentation/': here('../presentation'), '/pipeline/assets/': here('../pipeline/assets') }),
+    // SOLIVEA_DECK_DIR: serve another checkout's presentation/ (e.g. the pitch-deck branch in a worktree)
+    serveDirs({
+      '/presentation/': process.env.SOLIVEA_DECK_DIR || here('../presentation'),
+      '/pipeline/assets/': here('../pipeline/assets'),
+    }),
   ],
   resolve: {
     alias: {
