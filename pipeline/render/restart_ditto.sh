@@ -15,6 +15,9 @@ sleep 2
 # face restoration strength (GFPGAN): env DITTO_RESTORE, else .ditto_restore, else off
 [ -z "${DITTO_RESTORE:-}" ] && [ -s .ditto_restore ] && export DITTO_RESTORE=$(cat .ditto_restore)
 [ -z "${DITTO_STEPS:-}" ] && [ -s .ditto_steps ] && export DITTO_STEPS=$(cat .ditto_steps)
-nohup nice -n 5 venv/bin/python pipeline/render/ditto_server.py --port "${1:-8765}" > ditto_server.log 2>&1 < /dev/null &
+# DITTO_HOST=0.0.0.0 serves on all interfaces (a forwarded port on a rented box, no tunnel); only with a token
+HOST=127.0.0.1
+if [ -n "${DITTO_HOST:-}" ]; then [ -s .ditto_token ] || { echo "DITTO_HOST needs .ditto_token"; exit 1; }; HOST=$DITTO_HOST; fi
+nohup nice -n 5 venv/bin/python pipeline/render/ditto_server.py --host "$HOST" --port "${1:-8765}" > ditto_server.log 2>&1 < /dev/null &
 for i in $(seq 120); do grep -q -E "serving|Traceback" ditto_server.log && break; sleep 1; done
 grep -E "ditto\]|Error" ditto_server.log
